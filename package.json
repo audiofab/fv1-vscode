@@ -173,12 +173,12 @@
       },
       {
         "command": "fv1.exportEffectJson",
-        "title": "Export Effect to JSON\u2026",
+        "title": "Export Effect to JSON…",
         "category": "FV-1"
       },
       {
         "command": "fv1.createBlockDiagram",
-        "title": "New block diagram program (.spndiagram) from template\u2026",
+        "title": "New block diagram program (.spndiagram) from template…",
         "category": "FV-1",
         "icon": {
           "light": "./resources/light/spndiagram-file.svg",
@@ -474,7 +474,7 @@
           ],
           "enumDescriptions": [
             "Every sample (max resolution, highest CPU)",
-            "Every 4 samples (default \u2014 good balance)",
+            "Every 4 samples (default — good balance)",
             "Every 8 samples (low CPU)",
             "Every 16 samples (very low CPU)"
           ],
@@ -545,8 +545,8 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@audiofab-io/easy-spin-ui": "^0.3.15",
-    "@audiofab-io/fv1-core": "^0.13.11",
+    "@audiofab-io/easy-spin-ui": "^0.3.16",
+    "@audiofab-io/fv1-core": "^0.13.12",
     "@johntalton/eeprom": "^1.1.1",
     "@johntalton/i2c-bus-mcp2221": "^4.2.1",
     "@johntalton/mcp2221": "^4.0.4",
