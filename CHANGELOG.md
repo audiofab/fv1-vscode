@@ -1,5 +1,10 @@
 # Change Log
 
+## [1.8.8]
+
+- Bump easy-spin-ui to 0.3.16 and fv1-core to 0.13.12
+- A handful of new blocks, unique block names in generated output, Easy Spin II support
+
 ## [1.8.7]
 
 - Bump dependencies
