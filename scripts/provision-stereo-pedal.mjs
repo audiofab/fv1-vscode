@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * INTERNAL production tool — provisions the MCP2221 on a stereo Easy Spin.
+ * INTERNAL production tool — provisions the MCP2221 on an Easy Spin II (the stereo pedal).
  * Deliberately NOT part of the shipped extension (scripts/ is in .vscodeignore).
  *
  * Writes three flash records:
  *   GP0          → GPIO / output / low   (the "programming in progress" handshake to the MCU)
  *   Manufacturer → "Audiofab Inc."
- *   Product      → "Easy Spin (Stereo)"
+ *   Product      → "Easy Spin II"   (fv1-core's EASY_SPIN_STEREO_PRODUCT)
  *
  * VID/PID and the per-unit USB serial number are left untouched.
  *
@@ -34,6 +34,7 @@ import {
   provisionMcp2221,
   describeProvisionResult,
   identifyPedal,
+  EASY_SPIN_STEREO_PRODUCT,
   MCP2221_VENDOR_ID,
   MCP2221_PRODUCT_ID,
 } from '@audiofab-io/fv1-core/pedal'
@@ -54,6 +55,15 @@ const options = {
   reset: !has('--no-reset'),
   serial: valueOf('--serial'),
   password: valueOf('--password'),
+}
+
+// The name written comes from the installed fv1-core. An fv1-core that predates
+// the rename would silently provision the old "Easy Spin (Stereo)" name.
+const PRODUCT_NAME = 'Easy Spin II'
+if (!options.check && EASY_SPIN_STEREO_PRODUCT !== PRODUCT_NAME) {
+  console.error(`\nThe installed @audiofab-io/fv1-core would provision "${EASY_SPIN_STEREO_PRODUCT}", not "${PRODUCT_NAME}".`)
+  console.error('Update it (npm install) to a release that has the Easy Spin II name, then re-run.')
+  process.exit(1)
 }
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -94,7 +104,7 @@ if (options.check) {
 
 if (!options.yes) {
   const rl = createInterface({ input: stdin, output: stdout })
-  const answer = await rl.question('\nProvision this device as a stereo Easy Spin? [y/N] ')
+  const answer = await rl.question(`\nProvision this device as an ${PRODUCT_NAME}? [y/N] `)
   rl.close()
   if (answer.trim().toLowerCase() !== 'y') {
     await hid.close()
@@ -136,5 +146,5 @@ console.log('\nAfter re-enumeration:')
 console.log(describeMcp2221Configuration(after))
 console.log(`\nIdentified as: ${identity.label}`)
 
-if (!identity.isStereo) fail('Provisioning did not take: the pedal does not identify as stereo.')
+if (!identity.isStereo) fail(`Provisioning did not take: the pedal does not identify as an ${PRODUCT_NAME}.`)
 console.log('\n✅ Pedal provisioned.')
