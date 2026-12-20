@@ -110,10 +110,9 @@ export class TemplateRepository {
         return { templates, remoteError };
     }
 
-    /** Effects in the remote index that publish a `.spndiagram` source. */
-    private async listRemote(): Promise<DiagramTemplate[]> {
-        const base = this.baseUrl;
-        const indexUrl = `${base}/effects/index.json`;
+    /** The remote effect index. */
+    private async fetchIndex(): Promise<EffectIndex> {
+        const indexUrl = `${this.baseUrl}/effects/index.json`;
 
         let index: EffectIndex;
         try {
@@ -131,7 +130,13 @@ export class TemplateRepository {
         if (!index || !Array.isArray(index.effects)) {
             throw new TemplateFetchError(`${indexUrl} is not a valid effect index`);
         }
+        return index;
+    }
 
+    /** Effects in the remote index that publish a `.spndiagram` source. */
+    private async listRemote(): Promise<DiagramTemplate[]> {
+        const base = this.baseUrl;
+        const index = await this.fetchIndex();
         return index.effects
             .filter(e => (e.formats ?? [e.format]).includes('spndiagram'))
             .map(e => ({
@@ -144,6 +149,27 @@ export class TemplateRepository {
             }))
             .sort((a, b) =>
                 a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    }
+
+    /**
+     * A library effect's program, by id — what a v3 bank slot's `library`
+     * field refers to. Fetches the effect's primary source (`format`).
+     */
+    public async fetchLibraryEffect(id: string): Promise<{ text: string; format: SourceFormat; name: string }> {
+        const index = await this.fetchIndex();
+        const entry = index.effects.find(e => e.id === id);
+        if (!entry) {
+            throw new TemplateFetchError(`The effects library has no effect with id "${id}".`);
+        }
+        const url = `${this.baseUrl}/${entry.directoryPath}/${entry.file}.${entry.format}`;
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new TemplateFetchError(`${url} returned ${response.status}`);
+            return { text: await response.text(), format: entry.format, name: entry.name || entry.file };
+        } catch (err) {
+            if (err instanceof TemplateFetchError) throw err;
+            throw new TemplateFetchError(`Could not download library effect "${id}"`, err);
+        }
     }
 
     /** The template's raw `.spndiagram` text. */

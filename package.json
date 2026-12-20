@@ -201,6 +201,16 @@
         "category": "FV-1"
       },
       {
+        "command": "fv1.extractBankSlots",
+        "title": "Extract Bank Slots to Files",
+        "category": "FV-1"
+      },
+      {
+        "command": "fv1.embedBankSlots",
+        "title": "Embed Slot Files into Bank",
+        "category": "FV-1"
+      },
+      {
         "command": "fv1.openSimulator",
         "title": "Open Pedal Simulator",
         "category": "FV-1"
@@ -554,7 +564,6 @@
     "node-hid": "^3.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-konva": "^19.3.0",
-    "zod": "^4.5.2"
+    "react-konva": "^19.3.0"
   }
 }

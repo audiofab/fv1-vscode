@@ -6,11 +6,15 @@ import {
     parseSpnBankJson,
     serializeSpnBankJson,
     createEmptyBank,
+    isSlotEmpty,
+    slotSourceOrder,
     PROGRAM_SLOT_COUNT,
     type SpnBankFile,
     type SpnBankSlot,
 } from '@audiofab-io/fv1-core/spnbank';
-import { derivePotAssignments, blockRegistry, resolveEmbeddedBlocks } from '@audiofab-io/fv1-core/blockDiagram';
+import { BankSlotFileSystem, BANK_SLOT_SCHEME, sourceText } from './BankSlotFileSystem.js';
+import { TemplateRepository } from '../../services/TemplateRepository.js';
+import { derivePotAssignments, blockRegistry, resolveEmbeddedBlocks, embedCustomBlocks } from '@audiofab-io/fv1-core/blockDiagram';
 import type { BlockDiagramDocumentManager } from '../../blockDiagram/BlockDiagramDocumentManager.js';
 
 /**
@@ -38,6 +42,11 @@ import type { BlockDiagramDocumentManager } from '../../blockDiagram/BlockDiagra
  * are stored relative to the bank file's directory. Saving an in-memory
  * (never-saved) bank prompts for a location and re-relativises any
  * absolute paths against the chosen directory.
+ *
+ * v3 slots that embed their program (`source`) or name a library effect
+ * (`library`) have no file on disk; BankSlotFileSystem gives them virtual
+ * `fv1-slot:` URIs so tracking, compiling, opening and programming work on
+ * them exactly as on file slots. Embedded slots are editable in place.
  */
 export class PedalSimulatorView implements vscode.WebviewViewProvider {
     public static readonly viewType = 'fv1.pedalSimulator';
@@ -83,6 +92,11 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
      *  doesn't trigger a redundant reload echo. */
     private suppressNextWatcherEvent: boolean = false;
 
+    /** Identifies the loaded bank in virtual slot URIs (see BankSlotFileSystem). */
+    private bankToken: string | undefined;
+    private readonly slotFs: BankSlotFileSystem;
+    private readonly library = new TemplateRepository();
+
     constructor(
         private readonly context: vscode.ExtensionContext,
         private readonly blockDiagramDocMgr: BlockDiagramDocumentManager,
@@ -91,6 +105,19 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         private readonly outputService: import('../../services/OutputService.js').OutputService,
     ) {
         this.clipDir = path.join(context.extensionPath, 'dist', 'simulator', 'wav');
+
+        this.slotFs = BankSlotFileSystem.register(context, {
+            currentToken: () => (this.bank ? this.bankToken : undefined),
+            getSlot: n => this.bank?.slots.find(sl => sl.slot === n),
+            fetchLibrary: async id => {
+                const effect = await this.library.fetchLibraryEffect(id);
+                if (effect.format !== 'spndiagram') {
+                    throw new Error(`Library effect "${id}" is a .${effect.format}, not a block diagram; extract the bank's slots to files to use it.`);
+                }
+                return { text: effect.text, format: effect.format };
+            },
+            onSourceWritten: () => { void this.onEmbeddedSourceSaved(); },
+        });
         this.activeEditorUri = activeFv1TabUri();
         this.trackedUri = this.activeEditorUri;
 
@@ -159,6 +186,12 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
     // ── URI helpers ─────────────────────────────────────────────────────
 
     private resolveSlotUri(slot: SpnBankSlot): vscode.Uri | undefined {
+        // Precedence matches fv1-core's slotSourceOrder: embedded source,
+        // then file path, then library id.
+        const kind = slotSourceOrder(slot)[0];
+        if (kind === 'source' || kind === 'library') {
+            return this.bankToken ? this.slotFs.uriFor(this.bankToken, slot) : undefined;
+        }
         if (!slot.path) return undefined;
         if (path.isAbsolute(slot.path)) return vscode.Uri.file(slot.path);
         if (!this.bankUri) {
@@ -169,6 +202,43 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         }
         const bankDir = path.dirname(this.bankUri.fsPath);
         return vscode.Uri.file(path.resolve(bankDir, slot.path));
+    }
+
+    /** A new identity for virtual slot URIs: a different bank is now loaded. */
+    private newBankToken(): void {
+        this.bankToken = Math.random().toString(36).slice(2, 10);
+    }
+
+    /** Make a slot hold exactly this file, dropping any embedded/library program. */
+    private setSlotPath(slot: SpnBankSlot, storedPath: string): void {
+        slot.path = storedPath;
+        delete slot.source;
+        delete slot.library;
+    }
+
+    /** Virtual URIs of every embedded/library slot in the current bank. */
+    private virtualSlotUris(): vscode.Uri[] {
+        if (!this.bank || !this.bankToken) return [];
+        return this.bank.slots
+            .map(sl => this.slotFs.uriFor(this.bankToken!, sl))
+            .filter((u): u is vscode.Uri => !!u);
+    }
+
+    /**
+     * An embedded slot was saved in an editor. Its program now lives in the
+     * in-memory bank; persist the bank too when that saves nothing else, so
+     * "save" in the slot's editor means what it says.
+     */
+    private async onEmbeddedSourceSaved(): Promise<void> {
+        const wasDirty = this.bankDirty;
+        this.bankDirty = true;
+        if (this.bankUri && !wasDirty) {
+            await this.saveBank();
+        } else {
+            vscode.window.showInformationMessage(
+                'Saved into the bank. Save the bank to keep the change.');
+            await this.sendBankState();
+        }
     }
 
     /** Convert a file URI into the form we want stored in the bank. When
@@ -260,10 +330,11 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             this.bank = parseSpnBankJson(text, fallbackName);
             this.bankUri = uri;
             this.bankDirty = false;
+            this.newBankToken();
             this.attachBankFileWatcher(uri);
             // If the bank has any non-empty slot, switch the simulator to
             // its first one so the user immediately hears something.
-            const firstNonEmpty = this.bank.slots.findIndex(s => s.path);
+            const firstNonEmpty = this.bank.slots.findIndex(s => !isSlotEmpty(s));
             if (firstNonEmpty >= 0) {
                 const slotUri = this.resolveSlotUri(this.bank.slots[firstNonEmpty]);
                 if (slotUri) this.trackedUri = slotUri;
@@ -290,6 +361,9 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             const fallbackName = path.basename(this.bankUri.fsPath, '.spnbank');
             this.bank = parseSpnBankJson(text, fallbackName);
             this.bankDirty = false;
+            // Same bank, so the token stays and open slot editors stay
+            // attached; tell them their content may have changed.
+            this.slotFs.notifyChanged(this.virtualSlotUris());
             await this.sendBankState();
             // Pot labels may have changed (the user might have just added
             // controls) so re-emit the program too — the label payload
@@ -356,6 +430,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
     private async saveBankAs(): Promise<void> {
         if (!this.bank) {
             this.bank = createEmptyBank();
+            this.newBankToken();
         }
         const defaultUri = this.bankUri
             ?? (vscode.workspace.workspaceFolders?.[0]
@@ -405,6 +480,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         this.bank = undefined;
         this.bankUri = undefined;
         this.bankDirty = false;
+        this.bankToken = undefined;
         // Fall back to active-editor tracking now that the bank is gone.
         this.trackedUri = this.activeEditorUri;
         await this.sendBankState();
@@ -446,7 +522,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         if (!this.bank) return;
         if (index < 0 || index >= PROGRAM_SLOT_COUNT) return;
         const slot = this.bank.slots[index];
-        if (!slot.path) return; // empty slot — no-op
+        if (isSlotEmpty(slot)) return; // empty slot — no-op
         const slotUri = this.resolveSlotUri(slot);
         if (!slotUri) return;
         this.trackedUri = slotUri;
@@ -479,6 +555,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         if (!this.bank) {
             this.bank = createEmptyBank();
             this.bankUri = undefined;
+            this.newBankToken();
         }
 
         let fileUri: vscode.Uri;
@@ -498,7 +575,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         }
 
         const slot = this.bank.slots[index];
-        slot.path = this.storableSlotPath(fileUri);
+        this.setSlotPath(slot, this.storableSlotPath(fileUri));
         delete slot.name;
         delete slot.description;
         delete slot.controls;
@@ -517,6 +594,156 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             return;
         }
         await this.assignSlot(index, this.activeEditorUri.toString());
+    }
+
+    // ── v3: embedded / library slots ↔ files ────────────────────────────
+
+    /**
+     * Turn every embedded and library slot into a file beside the bank, so it
+     * can be edited, diffed and versioned like any other source. Library
+     * effects are downloaded. Slot names, descriptions and pot labels stay.
+     */
+    public async extractSlotsToFiles(): Promise<void> {
+        if (!this.bank) {
+            vscode.window.showWarningMessage('No bank is open in the Pedal Simulator.');
+            return;
+        }
+        const targets = this.bank.slots.filter(sl => {
+            const kind = slotSourceOrder(sl)[0];
+            return kind === 'source' || kind === 'library';
+        });
+        if (targets.length === 0) {
+            vscode.window.showInformationMessage('Every slot in this bank is already a file.');
+            return;
+        }
+
+        let dir: string | undefined;
+        if (this.bankUri) {
+            dir = path.join(path.dirname(this.bankUri.fsPath), `${path.basename(this.bankUri.fsPath, '.spnbank')}-slots`);
+        } else {
+            const picked = await vscode.window.showOpenDialog({
+                canSelectFolders: true, canSelectFiles: false, canSelectMany: false,
+                defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+                openLabel: 'Extract here',
+                title: 'Where should the bank\'s programs be written?',
+            });
+            dir = picked?.[0]?.fsPath;
+        }
+        if (!dir) return;
+        await vscode.workspace.fs.createDirectory(vscode.Uri.file(dir));
+
+        const tracked = this.trackedUri?.toString();
+        const used = new Set<string>();
+        const done: number[] = [];
+        const failed: string[] = [];
+        for (const slot of targets) {
+            const oldUri = this.resolveSlotUri(slot);
+            try {
+                let text: string;
+                let ext: string;
+                if (slot.source) {
+                    text = sourceText(slot.source);
+                    ext = slot.source.format;
+                } else {
+                    const lib = await this.library.fetchLibraryEffect(slot.library!);
+                    text = lib.text;
+                    ext = lib.format;
+                }
+                // Never overwrite a file that is already there.
+                let name = uniqueFileName(toFileStem(this.slotLabel(slot)) || `slot-${slot.slot}`, used);
+                for (let n = 2; await exists(vscode.Uri.file(path.join(dir, `${name}.${ext}`))); n++) {
+                    name = uniqueFileName(`${toFileStem(this.slotLabel(slot)) || `slot-${slot.slot}`}-${n}`, used);
+                }
+                const fileUri = vscode.Uri.file(path.join(dir, `${name}.${ext}`));
+                await vscode.workspace.fs.writeFile(fileUri, Buffer.from(text, 'utf8'));
+                if (!slot.name) slot.name = this.slotLabel(slot);
+                this.setSlotPath(slot, this.storableSlotPath(fileUri));
+                if (oldUri && oldUri.toString() === tracked) this.trackedUri = fileUri;
+                done.push(slot.slot);
+            } catch (err) {
+                failed.push(`slot ${slot.slot}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+        }
+
+        if (done.length > 0) this.bankDirty = true;
+        await this.sendBankState();
+        await this.sendProgramUpdate();
+        if (failed.length > 0) {
+            for (const f of failed) this.outputService.log(`[ERROR] ❌ Extract ${f}`);
+            vscode.window.showErrorMessage(`Could not extract ${failed.length} slot(s). See Output for details.`);
+        }
+        if (done.length > 0) {
+            vscode.window.showInformationMessage(
+                `Extracted slot(s) ${done.join(', ')} to ${dir}. Save the bank to keep the new file references.`);
+        }
+    }
+
+    /**
+     * The reverse: copy every file slot's program into the bank, so the
+     * .spnbank alone carries everything (to share, or to open in the Easy
+     * Spin web app). Diagrams carry their custom blocks with them. Library
+     * slots stay references by id unless `includeLibrary` is set.
+     */
+    public async embedSlotFiles(options: { includeLibrary?: boolean } = {}): Promise<void> {
+        if (!this.bank) {
+            vscode.window.showWarningMessage('No bank is open in the Pedal Simulator.');
+            return;
+        }
+        const tracked = this.trackedUri?.toString();
+        const done: number[] = [];
+        const failed: string[] = [];
+        if (!this.bankToken) this.newBankToken();
+
+        for (const slot of this.bank.slots) {
+            const kind = slotSourceOrder(slot)[0];
+            if (kind !== 'path' && !(kind === 'library' && options.includeLibrary)) continue;
+            const oldUri = this.resolveSlotUri(slot);
+            try {
+                let text: string;
+                let ext: string;
+                if (kind === 'path') {
+                    if (!oldUri) throw new Error(`path could not be resolved (${slot.path})`);
+                    const open = vscode.workspace.textDocuments.find(d => d.uri.toString() === oldUri.toString());
+                    text = open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(oldUri)).toString('utf8');
+                    ext = path.extname(oldUri.fsPath).slice(1).toLowerCase();
+                } else {
+                    const lib = await this.library.fetchLibraryEffect(slot.library!);
+                    text = lib.text;
+                    ext = lib.format;
+                }
+                if (!slot.name && kind === 'path') slot.name = path.basename(slot.path, path.extname(slot.path));
+                if (ext === 'spndiagram') {
+                    const graph = JSON.parse(text);
+                    const content = embedCustomBlocks(graph, resolveEmbeddedBlocks(graph, blockRegistry).registry);
+                    slot.source = { format: 'spndiagram', content: content as unknown as Record<string, unknown> };
+                } else if (ext === 'spn' || ext === 'hex') {
+                    slot.source = { format: ext, content: text };
+                } else {
+                    throw new Error(`.${ext} files cannot be embedded`);
+                }
+                slot.path = '';
+                delete slot.library;
+                const newUri = this.resolveSlotUri(slot);
+                if (oldUri && newUri && oldUri.toString() === tracked) this.trackedUri = newUri;
+                done.push(slot.slot);
+            } catch (err) {
+                failed.push(`slot ${slot.slot}: ${err instanceof Error ? err.message : String(err)}`);
+            }
+        }
+
+        if (done.length > 0) this.bankDirty = true;
+        await this.sendBankState();
+        await this.sendProgramUpdate();
+        if (failed.length > 0) {
+            for (const f of failed) this.outputService.log(`[ERROR] ❌ Embed ${f}`);
+            vscode.window.showErrorMessage(`Could not embed ${failed.length} slot(s). See Output for details.`);
+        }
+        if (done.length > 0) {
+            vscode.window.showInformationMessage(
+                `Embedded slot(s) ${done.join(', ')} into the bank. Save the bank to keep them.`);
+        } else if (failed.length === 0) {
+            vscode.window.showInformationMessage('There are no file slots to embed.');
+        }
     }
 
     // ── Hardware programming ────────────────────────────────────────────
@@ -581,11 +808,11 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
 
         for (let index = 0; index < PROGRAM_SLOT_COUNT; index++) {
             const slot = this.bank.slots[index];
-            if (!slot?.path) continue; // unassigned — sparse, not an error
+            if (!slot || isSlotEmpty(slot)) continue; // unassigned — sparse, not an error
 
             const uri = this.resolveSlotUri(slot);
             if (!uri) {
-                broken.push({ index, reason: `path could not be resolved (${slot.path})` });
+                broken.push({ index, reason: `path could not be resolved (${slot.path || slot.library || 'embedded program'})` });
                 continue;
             }
 
@@ -778,7 +1005,10 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             const result = await this.programmerService.readAllSlotsFromPedal();
             if (!result) return;
 
-            if (!this.bank) this.bank = createEmptyBank();
+            if (!this.bank) {
+                this.bank = createEmptyBank();
+                this.newBankToken();
+            }
 
             const written: number[] = [];
             const blank: number[] = [];
@@ -792,7 +1022,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
 
                 if (!binary || isBlankSlot(binary)) {
                     blank.push(index + 1);
-                    slot.path = '';
+                    this.setSlotPath(slot, '');
                     delete slot.name;
                     delete slot.description;
                     delete slot.controls;
@@ -825,7 +1055,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
 
                 await vscode.workspace.fs.writeFile(fileUri, Buffer.from(header + disassembly.source, 'utf8'));
 
-                slot.path = this.storableSlotPath(fileUri);
+                this.setSlotPath(slot, this.storableSlotPath(fileUri));
                 slot.name = programName ?? `Slot ${index + 1} (from pedal)`;
                 delete slot.description;
 
@@ -931,7 +1161,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         if (!this.bank) return;
         if (index < 0 || index >= PROGRAM_SLOT_COUNT) return;
         const slot = this.bank.slots[index];
-        if (!slot.path) return;
+        if (isSlotEmpty(slot)) return;
         const slotUri = this.resolveSlotUri(slot);
         if (!slotUri) {
             vscode.window.showErrorMessage(`Slot ${index + 1} path could not be resolved.`);
@@ -982,6 +1212,21 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         const ext = path.extname(uri.fsPath).toLowerCase();
         let assemblySource: string;
 
+        if (ext === '.hex') {
+            // Already machine code: unpack the 512-byte big-endian program.
+            const doc = await vscode.workspace.openTextDocument(uri);
+            try {
+                const { binary } = compileEffect({ format: 'hex', source: doc.getText() });
+                const words: number[] = [];
+                for (let i = 0; i + 3 < binary.length; i += 4) {
+                    words.push(((binary[i] << 24) | (binary[i + 1] << 16) | (binary[i + 2] << 8) | binary[i + 3]) >>> 0);
+                }
+                return words;
+            } catch {
+                return null;
+            }
+        }
+
         if (ext === '.spndiagram') {
             const document = await vscode.workspace.openTextDocument(uri);
             const result = this.blockDiagramDocMgr.getCompilationResult(document);
@@ -1002,8 +1247,8 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         if (!this.bank) return;
         if (index < 0 || index >= PROGRAM_SLOT_COUNT) return;
         const slot = this.bank.slots[index];
-        if (!slot.path && !slot.name && !slot.description && !slot.controls) return;
-        slot.path = '';
+        if (isSlotEmpty(slot) && !slot.name && !slot.description && !slot.controls) return;
+        this.setSlotPath(slot, '');
         delete slot.name;
         delete slot.description;
         delete slot.controls;
@@ -1015,7 +1260,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             // undefined for it, and matchingSlotIndex returns null. trackedUri
             // is now stale; fall back to whichever slot has a path, or the
             // active editor.
-            const next = this.bank.slots.findIndex(s => s.path);
+            const next = this.bank.slots.findIndex(s => !isSlotEmpty(s));
             if (next >= 0) {
                 const u = this.resolveSlotUri(this.bank.slots[next]);
                 if (u) this.trackedUri = u;
@@ -1131,7 +1376,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             slots: this.bank.slots.map(s => ({
                 slotNumber: s.slot,
                 path: s.path,
-                label: s.name ?? (s.path ? path.basename(s.path) : ''),
+                label: this.slotLabel(s),
                 controls: s.controls,
             })),
             selectedSlotIndex: this.matchingSlotIndex(),
@@ -1143,6 +1388,25 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         };
     }
 
+    /** What a slot is called in the UI; empty for an unassigned slot. */
+    private slotLabel(s: SpnBankSlot): string {
+        if (s.name) return s.name;
+        switch (slotSourceOrder(s)[0]) {
+            case 'path':
+                return path.basename(s.path);
+            case 'source': {
+                const meta = s.source!.format === 'spndiagram'
+                    ? (s.source!.content as { metadata?: { name?: unknown } }).metadata
+                    : undefined;
+                return typeof meta?.name === 'string' && meta.name ? meta.name : `Slot ${s.slot} (embedded)`;
+            }
+            case 'library':
+                return s.library!;
+            default:
+                return '';
+        }
+    }
+
     // ── Compilation ─────────────────────────────────────────────────────
 
     private async compileTrackedDocument(): Promise<ProgramPayload | null> {
@@ -1150,7 +1414,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         if (!uri) return null;
 
         const ext = path.extname(uri.fsPath).toLowerCase();
-        if (ext !== '.spn' && ext !== '.spndiagram') return null;
+        if (ext !== '.spn' && ext !== '.spndiagram' && ext !== '.hex') return null;
 
         const filename = path.basename(uri.fsPath);
         const slotIndex = this.matchingSlotIndex();
@@ -1465,6 +1729,15 @@ function meaningfulLabel(text: string | null | undefined): string | undefined {
  * consistent. Returns '' when nothing usable survives, letting the caller fall
  * back to a slot number.
  */
+async function exists(uri: vscode.Uri): Promise<boolean> {
+    try {
+        await vscode.workspace.fs.stat(uri);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function toFileStem(name: string | undefined): string {
     if (!name) return '';
     return name

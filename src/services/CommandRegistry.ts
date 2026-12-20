@@ -200,6 +200,19 @@ export class CommandRegistry {
             await vscode.commands.executeCommand('fv1.pedalSimulator.focus');
         });
 
+        // v3 banks: move programs between the .spnbank and files beside it.
+        this.register('fv1.extractBankSlots', async () => {
+            await this.pedalSimulator.extractSlotsToFiles();
+        });
+        this.register('fv1.embedBankSlots', async () => {
+            const choice = await vscode.window.showQuickPick([
+                { label: 'Files only', description: 'Library effects stay references by id', includeLibrary: false },
+                { label: 'Files and library effects', description: 'Fully self-contained: works offline', includeLibrary: true },
+            ], { title: 'Embed which slots into the bank?' });
+            if (!choice) return;
+            await this.pedalSimulator.embedSlotFiles({ includeLibrary: choice.includeLibrary });
+        });
+
         this.register('fv1.backupPedal', async () => {
             await this.programmerService.backupPedal();
         });

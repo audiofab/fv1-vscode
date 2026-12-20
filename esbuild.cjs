@@ -142,33 +142,8 @@ async function main() {
     console.warn('Failed to copy easy-spin-ui assets:', err.message);
   }
 
-  // Copy the ATL developer reference next to the MCP server bundle so its get_atl_reference tool
-  // can read it at runtime. node_modules is excluded from the .vsix (see .vscodeignore), so the
-  // doc must be copied into dist/, which ships.
-  try {
-    const corePkg = path.dirname(require.resolve('@audiofab-io/fv1-core/package.json'));
-    fs.copyFileSync(
-      path.join(corePkg, 'blocks/ATL_DEVELOPER_REFERENCE.md'),
-      path.join(__dirname, 'dist/atl-reference.md'),
-    );
-    console.log('Copied ATL developer reference to dist/atl-reference.md');
-  } catch (err) {
-    console.warn('Failed to copy ATL reference:', err.message);
-  }
-
-  // Copy the curated example diagrams next to the MCP server bundle for its get_example tool.
-  try {
-    const exSrc = path.join(__dirname, 'src/mcp/examples');
-    const exDest = path.join(__dirname, 'dist/mcp-examples');
-    if (fs.existsSync(exSrc)) {
-      fs.rmSync(exDest, { recursive: true, force: true });
-      fs.mkdirSync(exDest, { recursive: true });
-      fs.cpSync(exSrc, exDest, { recursive: true, force: true });
-      console.log('Copied MCP example diagrams to dist/mcp-examples/');
-    }
-  } catch (err) {
-    console.warn('Failed to copy MCP example diagrams:', err.message);
-  }
+  // The MCP server's ATL reference and example diagrams are bundled into it
+  // from @audiofab-io/fv1-core/agent; nothing to copy for them.
 }
 
 /**
