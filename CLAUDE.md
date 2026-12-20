@@ -29,6 +29,23 @@ Node/CJS, the webviews are browser/IIFE:
 After changing webview code you must rebuild the bundle **and reload the Extension Dev Host**
 (`Ctrl+R` in that window, or restart F5) — the running webview holds the old JS.
 
+## Block diagram editor = shared component + adapter
+
+The `.spndiagram` editor UI lives in **`@audiofab-io/easy-spin-ui/diagram-editor`**, shared with the
+Easy Spin web app. [src/blockDiagram/editor/webview/index.tsx](src/blockDiagram/editor/webview/index.tsx)
+is only an adapter from the provider's postMessage protocol to the editor's props and its
+`DiagramEditorHost` (param display↔code conversion, custom labels — each a requestId round trip).
+UI changes to the editor belong in easy-spin-ui, not here; host-specific bits (View Assembly,
+Copy Original ATL) go in through its `toolbar` / `blockMenuItems` slots. The editor injects its own
+stylesheet and themes itself from `--vscode-*` variables, so the webview HTML carries no editor CSS.
+
+**Embedded custom blocks.** Every `update` from the webview goes through `embedCustomBlocks`, so a
+saved `.spndiagram` carries the `.atl` source of each non-built-in block it uses (`customBlocks`) and
+opens anywhere — another machine, the web editor. Each editor instance resolves a *document
+registry* (`resolveEmbeddedBlocks` over the installed one; installed wins, embedded fills gaps) and
+uses it for metadata, conversions and labels, so a diagram shared without its blocks still renders.
+`GraphCompiler.compile` does the same resolution itself, so compiles need nothing extra.
+
 ## Webviews are React — the #1 failure mode
 
 Both the block-diagram editor and the pedal simulator are React (+ react-konva) webviews. If
@@ -60,15 +77,24 @@ bundled in, so the one `.cjs` is launchable by any MCP client. It rebuilds the r
 `extension.ts` → `reloadBlocks()`.
 
 Tools:
+**The tools are not defined here.** They come from `@audiofab-io/fv1-core/agent`
+(`createFv1AgentTools`), shared with the Easy Spin web app's AI chat; the server is a thin host — a
+registry built from disk, a directory-backed `CustomBlockStore`, and the low-level MCP `Server`
+(the tools carry JSON Schemas, so `McpServer`/zod is not used). Change a tool's behaviour or wording
+in fv1-core. The ATL reference and the example diagrams are bundled into fv1-core too, so nothing is
+copied into `dist/` for them any more.
+
 - `get_diagram_format`, `list_blocks`, `get_block_schema` — progressive disclosure of the catalog
   (terse index → per-block schema) so the agent pulls only what it needs.
 - **`validate_diagram`** — the keystone: compiles a candidate graph and returns errors/warnings +
   resource usage vs. the 128-instr / 32-reg / 32768-word budgets, so agents run a
   generate→validate→fix loop instead of reasoning about correctness in prose.
+- **`measure_diagram`** — compiles and *runs* the diagram in the simulator (impulse / noise / sine /
+  silence) and reports levels, clipping, echo timing, decay/RT60 and runaway feedback, so an agent
+  can check that it sounds like what was asked, not just that it compiles.
 - `get_atl_reference`, `get_block_source`, **`create_custom_block`**, `list_custom_blocks`,
   `delete_custom_block` — author and manage *new* `.atl` blocks on the fly. `get_atl_reference`
-  returns the bundled ATL spec (copied to `dist/atl-reference.md` at build time because
-  `node_modules` is excluded from the `.vsix` — read via `__dirname`). `get_block_source` returns an
+  returns the ATL spec bundled in fv1-core. `get_block_source` returns an
   existing block's raw `.atl` (via `getRawTemplate()`, straight from the in-memory registry) as a
   worked example. `create_custom_block` parse-checks, writes the file, `rebuildRegistry()`s, and runs
   a **probe compile** (auto-wires ADC/DAC to each audio port) before returning — the block is then
@@ -76,9 +102,8 @@ Tools:
   files in the write dir (never built-ins). BlockRegistry has no single-block unregister, so
   create/delete call `rebuildRegistry()` (clear + reload manifest + all load dirs).
 - `get_example` — returns a curated, compiler-validated `.spndiagram` for a common archetype (call
-  with no arg to list; adapt rather than start from scratch). Sources live in
-  [src/mcp/examples/](src/mcp/examples/), copied to `dist/mcp-examples/` at build time. **Every
-  example must compile** — if you add one, validate it against `GraphCompiler` first.
+  with no arg to list; adapt rather than start from scratch). Sources live in fv1-core's
+  `examples/`. **Every example must compile** (fv1-core's agent-tools test checks).
   These are for the AI only. The human's "new from template" picker used to share them and
   deliberately no longer does — see Templates below.
 
@@ -106,6 +131,24 @@ Two delivery paths, one bundle ([src/mcp/mcpIntegration.ts](src/mcp/mcpIntegrati
   `ELECTRON_RUN_AS_NODE=1`, so Claude Code needs **no separate Node** — just VS Code. The path is
   machine-specific, so `.mcp.json` is local-only (don't commit); an existing entry is silently
   refreshed on activation so extension updates don't leave a stale command.
+
+## Banks: v3 embedded and library slots
+
+A v3 `.spnbank` slot may embed its program (`source`: diagram object / spn / hex text) or name an
+easy-spin-effects library effect (`library: "<id>"`) instead of pointing at a file; precedence is
+source → path → library (`slotSourceOrder`). The simulator is URI-centric, so
+[BankSlotFileSystem](src/simulator/PedalSimulator/BankSlotFileSystem.ts) gives those slots
+**virtual `fv1-slot:` URIs** and everything — tracking, compile, open-in-diagram-editor, program,
+HEX export — works on them unchanged. Embedded slots are writable (saving the slot's editor writes
+into the bank and saves the bank if that saves nothing else); library slots are read-only, fetched via
+`TemplateRepository.fetchLibraryEffect`. The URI carries a per-bank token so an editor left open on
+a previous bank's slot can never write into the next one.
+
+**Never test a slot for emptiness with `slot.path`** — use `isSlotEmpty`. And when assigning a file,
+use `setSlotPath`, which drops `source`/`library` (otherwise source would still win).
+`FV-1: Extract Bank Slots to Files` / `FV-1: Embed Slot Files into Bank` move programs between the
+bank and files beside it (embedding a diagram also embeds its custom blocks). The serializer only
+writes v3 when a slot needs it, and preserves unknown fields.
 
 ## Bank programming & HEX export (one assemble step, two consumers)
 
