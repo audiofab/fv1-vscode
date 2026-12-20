@@ -128,16 +128,17 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
         webviewPanel.webview.onDidReceiveMessage(async e => {
             switch (e.type) {
                 case 'ready':
-                    // Webview is ready, send initial data (metadata first, so the
-                    // first render already knows every block type in the graph)
-                    postMetadata();
-                    updateWebview();
-                    // Send saved palette state
-                    const savedState = this.context.workspaceState.get<string[]>('blockDiagram.expandedCategories', []);
+                    // Webview is ready. Saved palette state and panel widths go
+                    // first: the editor mounts when the graph arrives and reads
+                    // its starting panel widths then. Metadata before the graph,
+                    // so the first render already knows every block type in it.
                     webviewPanel.webview.postMessage({
                         type: 'paletteState',
-                        expandedCategories: savedState
+                        expandedCategories: this.context.workspaceState.get<string[]>('blockDiagram.expandedCategories', []),
+                        panelWidths: this.context.globalState.get('blockDiagram.panelWidths'),
                     });
+                    postMetadata();
+                    updateWebview();
                     // Compile once on open. Resource usage is reported by the VS Code
                     // status bar (StatusBarService), which is driven by
                     // onCompilationChange — without this the pills stay empty until
@@ -267,6 +268,11 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
                 case 'savePaletteState':
                     // Save the expanded categories to workspace state
                     await this.context.workspaceState.update('blockDiagram.expandedCategories', e.expandedCategories);
+                    return;
+
+                case 'savePanelWidths':
+                    // A layout preference, so per user rather than per workspace.
+                    await this.context.globalState.update('blockDiagram.panelWidths', e.panelWidths);
                     return;
 
                 case 'copyBlockATL':

@@ -12,6 +12,7 @@ import { createRoot } from 'react-dom/client';
 import {
     BlockDiagramEditor,
     type BlockMenuItem,
+    type DiagramPanelWidths,
     type DiagramEditorHost,
 } from '@audiofab-io/easy-spin-ui/diagram-editor';
 import type { Block, BlockGraph, BlockMetadata } from '@audiofab-io/fv1-core/blockDiagram';
@@ -72,6 +73,7 @@ const App: React.FC = () => {
     const [graph, setGraph] = useState<BlockGraph | null>(null);
     const [metadata, setMetadata] = useState<BlockMetadata[]>([]);
     const [paletteExpanded, setPaletteExpanded] = useState<string[] | undefined>(undefined);
+    const [panelWidths, setPanelWidths] = useState<Partial<DiagramPanelWidths> | undefined>(undefined);
 
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
@@ -88,6 +90,7 @@ const App: React.FC = () => {
                     break;
                 case 'paletteState':
                     setPaletteExpanded(msg.expandedCategories ?? []);
+                    if (msg.panelWidths) setPanelWidths(msg.panelWidths);
                     break;
             }
         };
@@ -109,6 +112,10 @@ const App: React.FC = () => {
 
     const onPaletteExpandedChange = useCallback((expanded: string[]) => {
         vscode.postMessage({ type: 'savePaletteState', expandedCategories: expanded });
+    }, []);
+
+    const onPanelWidthsChange = useCallback((widths: DiagramPanelWidths) => {
+        vscode.postMessage({ type: 'savePanelWidths', panelWidths: widths });
     }, []);
 
     const blockMenuItems = useCallback((block: Block): BlockMenuItem[] => [{
@@ -139,6 +146,8 @@ const App: React.FC = () => {
             blockMenuItems={blockMenuItems}
             paletteExpanded={paletteExpanded}
             onPaletteExpandedChange={onPaletteExpandedChange}
+            panelWidths={panelWidths}
+            onPanelWidthsChange={onPanelWidthsChange}
         />
     );
 };
