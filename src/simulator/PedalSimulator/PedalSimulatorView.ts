@@ -10,7 +10,7 @@ import {
     type SpnBankFile,
     type SpnBankSlot,
 } from '@audiofab-io/fv1-core/spnbank';
-import { derivePotAssignments, blockRegistry } from '@audiofab-io/fv1-core/blockDiagram';
+import { derivePotAssignments, blockRegistry, resolveEmbeddedBlocks } from '@audiofab-io/fv1-core/blockDiagram';
 import type { BlockDiagramDocumentManager } from '../../blockDiagram/BlockDiagramDocumentManager.js';
 
 /**
@@ -638,7 +638,9 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
                     ? open.getText()
                     : Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf-8');
                 const diagram = JSON.parse(text);
-                const assignments = derivePotAssignments(diagram, blockRegistry);
+                // Blocks embedded in the diagram count too, or a pot wired to
+                // one would read as unused.
+                const assignments = derivePotAssignments(diagram, resolveEmbeddedBlocks(diagram, blockRegistry).registry);
                 pots = [0, 1, 2].map(pot => assignments.find(a => a.pot === pot)?.label ?? null);
             } catch {
                 // Unreadable or malformed — fall back to knowing nothing.

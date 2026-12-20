@@ -7,9 +7,12 @@ import * as path from 'path';
 import * as fs from 'fs';
 import {
     type BlockGraph,
+    type BlockRegistry,
     createEmptyGraph,
     GraphCompiler,
     blockRegistry,
+    resolveEmbeddedBlocks,
+    embedCustomBlocks,
 } from '@audiofab-io/fv1-core/blockDiagram';
 import { BlockDiagramDocumentManager } from '../BlockDiagramDocumentManager.js';
 import { FV1_REG_COUNT, FV1_DELAY_SIZE } from '../../core/hardwareLimits.js';
@@ -67,6 +70,27 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
         // Debounce timer for compilation - avoids recompiling during drag operations
         let compileTimeout: NodeJS.Timeout | undefined;
 
+        // The registry this document sees: the installed blocks plus any block
+        // the diagram embeds (customBlocks) that isn't installed, so a diagram
+        // shared without its blocks still renders, edits and compiles. Cached
+        // on the embedded map + registry generation; rebuilt when either moves.
+        let docRegistryCache: { key: string; registry: BlockRegistry } | undefined;
+        let registryGeneration = 0;
+        const docRegistry = (): BlockRegistry => {
+            const graph = this.getDocumentAsGraph(document);
+            const key = `${registryGeneration}:${JSON.stringify(graph.customBlocks ?? {})}`;
+            if (docRegistryCache?.key !== key) {
+                docRegistryCache = { key, registry: resolveEmbeddedBlocks(graph, blockRegistry).registry };
+            }
+            return docRegistryCache.registry;
+        };
+        const postMetadata = () => {
+            webviewPanel.webview.postMessage({
+                type: 'blockMetadata',
+                metadata: docRegistry().getAllMetadata()
+            });
+        };
+
         // Load and send the initial document content
         const updateWebview = () => {
             const graph = this.getDocumentAsGraph(document);
@@ -77,17 +101,24 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
         };
 
         // Hook up event handlers
+        let lastEmbeddedKey = JSON.stringify(this.getDocumentAsGraph(document).customBlocks ?? {});
         const changeDocumentSubscription = vscode.workspace.onDidChangeTextDocument(e => {
             if (e.document.uri.toString() === document.uri.toString()) {
+                // Embedded blocks changed (undo, external edit): the palette may
+                // need types that only exist in the file. Send metadata first so
+                // the graph never renders against a registry that lacks its blocks.
+                const embeddedKey = JSON.stringify(this.getDocumentAsGraph(document).customBlocks ?? {});
+                if (embeddedKey !== lastEmbeddedKey) {
+                    lastEmbeddedKey = embeddedKey;
+                    postMetadata();
+                }
                 updateWebview();
             }
         });
 
         const registrySubscription = blockRegistry.onDidChangeBlocks(() => {
-            webviewPanel.webview.postMessage({
-                type: 'blockMetadata',
-                metadata: blockRegistry.getAllMetadata()
-            });
+            registryGeneration++;
+            postMetadata();
             updateWebview();
             // Recompile immediately since blocks changed
             this.documentManager.onDocumentChange(document);
@@ -97,12 +128,10 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
         webviewPanel.webview.onDidReceiveMessage(async e => {
             switch (e.type) {
                 case 'ready':
-                    // Webview is ready, send initial data
+                    // Webview is ready, send initial data (metadata first, so the
+                    // first render already knows every block type in the graph)
+                    postMetadata();
                     updateWebview();
-                    webviewPanel.webview.postMessage({
-                        type: 'blockMetadata',
-                        metadata: blockRegistry.getAllMetadata()
-                    });
                     // Send saved palette state
                     const savedState = this.context.workspaceState.get<string[]>('blockDiagram.expandedCategories', []);
                     webviewPanel.webview.postMessage({
@@ -117,7 +146,10 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
                     return;
 
                 case 'update':
-                    await this.updateTextDocument(document, e.graph);
+                    // Keep the file self-contained: embed the .atl source of every
+                    // non-built-in block it uses, so it opens and compiles on a
+                    // machine (or in the web editor) that lacks those blocks.
+                    await this.updateTextDocument(document, embedCustomBlocks(e.graph, docRegistry()));
 
                     // Don't compile immediately during drag or active connection operations
                     const isInteracting = e.isDragging || e.isCreatingConnection;
@@ -148,16 +180,19 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
                     return;
 
                 case 'getBlockMetadata':
-                    webviewPanel.webview.postMessage({
-                        type: 'blockMetadata',
-                        metadata: blockRegistry.getAllMetadata()
-                    });
+                    postMetadata();
                     return;
 
                 case 'convertToDisplay':
                     // Convert code value to display value for a parameter
-                    const blockDef = blockRegistry.getBlock(e.blockType);
-                    if (blockDef) {
+                    const blockDef = docRegistry().getBlock(e.blockType);
+                    if (!blockDef) {
+                        webviewPanel.webview.postMessage({
+                            type: 'convertToDisplayResponse',
+                            requestId: e.requestId,
+                            error: `Unknown block type '${e.blockType}'`
+                        });
+                    } else {
                         try {
                             const displayValue = blockDef.getDisplayValue(e.parameterId, e.codeValue);
                             webviewPanel.webview.postMessage({
@@ -177,8 +212,14 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
 
                 case 'convertToCode':
                     // Convert display value to code value for a parameter
-                    const blockDefForCode = blockRegistry.getBlock(e.blockType);
-                    if (blockDefForCode) {
+                    const blockDefForCode = docRegistry().getBlock(e.blockType);
+                    if (!blockDefForCode) {
+                        webviewPanel.webview.postMessage({
+                            type: 'convertToCodeResponse',
+                            requestId: e.requestId,
+                            error: `Unknown block type '${e.blockType}'`
+                        });
+                    } else {
                         try {
                             const codeValue = blockDefForCode.getCodeValue(e.parameterId, e.displayValue);
                             webviewPanel.webview.postMessage({
@@ -196,34 +237,32 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
                     }
                     return;
 
-                case 'getCustomLabel':
-                    // Get custom label for a block instance
-                    const blockDefForLabel = blockRegistry.getBlock(e.blockType);
+                case 'getCustomLabel': {
+                    // Get custom label for a block instance. The webview sends
+                    // which of the block's inputs are wired, so the label matches
+                    // what is on screen even before the document catches up.
+                    const blockDefForLabel = docRegistry().getBlock(e.blockType);
+                    let label: string | null = null;
                     if (blockDefForLabel && blockDefForLabel.getCustomLabel) {
                         try {
-                            const graph = this.getDocumentAsGraph(document);
-
-                            // Mock context for connection checking in the UI
+                            const connected: string[] = Array.isArray(e.connectedInputs) ? e.connectedInputs : [];
                             const uiCtx = {
-                                getInputRegister: (blockId: string, portId: string) => {
-                                    const conn = graph.connections.find(c =>
-                                        c.to.blockId === blockId && c.to.portId === portId
-                                    );
-                                    return conn ? 'connected' : undefined;
-                                }
+                                getInputRegister: (blockId: string, portId: string) =>
+                                    blockId === e.blockId && connected.includes(portId) ? 'connected' : undefined
                             };
-
-                            const label = (blockDefForLabel as any).getCustomLabel(e.parameters, uiCtx, e.blockId);
-                            webviewPanel.webview.postMessage({
-                                type: 'customLabelResponse',
-                                blockId: e.blockId,
-                                label
-                            });
+                            label = (blockDefForLabel as any).getCustomLabel(e.parameters, uiCtx, e.blockId);
                         } catch (error) {
                             console.error('Error getting custom label:', error);
                         }
                     }
+                    webviewPanel.webview.postMessage({
+                        type: 'customLabelResponse',
+                        requestId: e.requestId,
+                        blockId: e.blockId,
+                        label
+                    });
                     return;
+                }
 
                 case 'savePaletteState':
                     // Save the expanded categories to workspace state
@@ -231,7 +270,7 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
                     return;
 
                 case 'copyBlockATL':
-                    const blockToCopy = blockRegistry.getBlock(e.blockType);
+                    const blockToCopy = docRegistry().getBlock(e.blockType);
                     if (blockToCopy && blockToCopy.getRawTemplate) {
                         const rawTemplate = blockToCopy.getRawTemplate();
                         if (rawTemplate) {
@@ -329,318 +368,9 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
     <title>FV-1 Block Diagram Editor</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        html, body {
-            width: 100%;
-            height: 100%;
-            overflow: hidden;
-            font-family: var(--vscode-font-family);
-            font-size: var(--vscode-font-size);
-            color: var(--vscode-foreground);
-            background-color: var(--vscode-editor-background);
-        }
-        
-        #root {
-            width: 100%;
-            height: 100%;
-        }
-        
-        /* Footer styles */
-        .footer {
-            position: absolute;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            height: 24px;
-            background-color: var(--vscode-statusBar-background);
-            border-top: 1px solid var(--vscode-panel-border);
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 0 12px;
-            font-size: 11px;
-            color: var(--vscode-statusBar-foreground);
-            z-index: 1000;
-        }
-        
-        .footer-section {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-        
-        /* View toolbar styles */
-        .view-toolbar {
-            position: absolute;
-            top: 0;
-            left: 250px;
-            right: 0;
-            height: 36px;
-            background-color: var(--vscode-editor-background);
-            border-bottom: 1px solid var(--vscode-panel-border);
-            display: flex;
-            align-items: center;
-            padding: 0 12px;
-            gap: 8px;
-            z-index: 998;
-            transition: left 0.2s ease;
-        }
-        
-        .palette.collapsed ~ .view-toolbar {
-            left: 0;
-        }
-        
-        .view-button {
-            padding: 6px 16px;
-            background-color: var(--vscode-button-background);
-            color: var(--vscode-button-foreground);
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 13px;
-            font-family: var(--vscode-font-family);
-            transition: background-color 0.15s ease;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-        
-        .view-button:hover {
-            background-color: var(--vscode-button-hoverBackground);
-        }
-        
-        .view-button:active {
-            background-color: var(--vscode-button-background);
-            opacity: 0.9;
-        }
-        
-        /* Block palette styles */
-        .palette {
-            position: absolute;
-            left: 0;
-            top: 0;
-            bottom: 24px;
-            width: 250px;
-            background-color: var(--vscode-sideBar-background);
-            border-right: 1px solid var(--vscode-panel-border);
-            overflow-y: auto;
-            z-index: 999;
-            transition: width 0.2s ease;
-        }
-        
-        .palette.collapsed {
-            width: 0;
-            border-right: none;
-        }
-        
-        .palette-toggle-handle {
-            position: absolute;
-            left: 250px;
-            top: 50%;
-            transform: translateY(-50%);
-            width: 16px;
-            height: 60px;
-            background-color: var(--vscode-sideBar-background);
-            border: 1px solid var(--vscode-panel-border);
-            border-left: none;
-            border-radius: 0 4px 4px 0;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            z-index: 1000;
-            transition: left 0.2s ease, background-color 0.15s ease;
-            padding: 0;
-        }
-        
-        .palette.collapsed ~ .palette-toggle-handle {
-            left: 0;
-        }
-        
-        .palette-toggle-handle:hover {
-            background-color: var(--vscode-list-hoverBackground);
-        }
-        
-        .palette-toggle-icon {
-            font-size: 14px;
-            color: var(--vscode-foreground);
-            user-select: none;
-        }
-        
-        .palette-content {
-            width: 250px;
-        }
-        
-        .palette-category-section {
-            /* Container for each category and its blocks */
-        }
-        
-        .palette-category {
-            padding: 8px 12px;
-            font-weight: bold;
-            font-size: 11px;
-            text-transform: uppercase;
-            color: var(--vscode-descriptionForeground);
-            border-top: 1px solid var(--vscode-panel-border);
-            cursor: pointer;
-            user-select: none;
-            display: flex;
-            align-items: center;
-            transition: background-color 0.1s;
-        }
-        
-        .palette-category:hover {
-            background-color: var(--vscode-list-hoverBackground);
-        }
-        
-        .palette-category-section:first-child .palette-category {
-            border-top: none;
-        }
-        
-        .category-toggle-icon {
-            display: inline-block;
-            width: 16px;
-            margin-right: 4px;
-            font-size: 10px;
-        }
-        
-        .palette-category-blocks {
-            /* Container for blocks within a category */
-        }
-        
-        .palette-block {
-            padding: 8px 12px;
-            cursor: move;
-            border-bottom: 1px solid var(--vscode-widget-border);
-            transition: background-color 0.1s;
-        }
-        
-        .palette-block:hover {
-            background-color: var(--vscode-list-hoverBackground);
-        }
-        
-        .palette-block-name {
-            font-weight: 500;
-            margin-bottom: 2px;
-        }
-        
-        .palette-block-desc {
-            font-size: 11px;
-            color: var(--vscode-descriptionForeground);
-        }
-        
-        /* Canvas container */
-        .canvas-container {
-            position: absolute;
-            left: 250px;
-            top: 36px;
-            right: 0;
-            bottom: 24px;
-            overflow: hidden;
-            transition: left 0.2s ease;
-        }
-        
-        .canvas-container.palette-collapsed {
-            left: 16px;
-        }
-        
-        /* Property panel */
-        .property-panel {
-            position: absolute;
-            right: 0;
-            top: 36px;
-            bottom: 24px;
-            width: 300px;
-            background-color: var(--vscode-sideBar-background);
-            border-left: 1px solid var(--vscode-panel-border);
-            padding: 16px;
-            overflow-y: auto;
-            z-index: 999;
-        }
-        
-        .property-panel.hidden {
-            display: none;
-        }
-        
-        .property-panel h3 {
-            margin-bottom: 16px;
-            font-size: 14px;
-        }
-        
-        .property-group {
-            margin-bottom: 16px;
-        }
-        
-        .property-label {
-            display: block;
-            margin-bottom: 4px;
-            font-size: 12px;
-            color: var(--vscode-descriptionForeground);
-        }
-        
-        .property-input {
-            width: 100%;
-            padding: 4px 8px;
-            background-color: var(--vscode-input-background);
-            color: var(--vscode-input-foreground);
-            border: 1px solid var(--vscode-input-border);
-            border-radius: 2px;
-        }
-        
-        .property-input:focus {
-            outline: 1px solid var(--vscode-focusBorder);
-        }
-        
-        .context-menu {
-            position: absolute;
-            background-color: var(--vscode-menu-background);
-            color: var(--vscode-menu-foreground);
-            border: 1px solid var(--vscode-menu-border);
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-            border-radius: 4px;
-            padding: 4px 0;
-            z-index: 2000;
-            min-width: 160px;
-        }
-
-        .context-menu-item {
-            padding: 6px 12px;
-            cursor: pointer;
-            font-size: 13px;
-            display: flex;
-            align-items: center;
-        }
-
-        .context-menu-item:hover {
-            background-color: var(--vscode-menu-selectionBackground);
-            color: var(--vscode-menu-selectionForeground);
-        }
-
-        /* Hide number input spinner arrows */
-        input[type=number]::-webkit-inner-spin-button,
-        input[type=number]::-webkit-outer-spin-button {
-            -webkit-appearance: none;
-            margin: 0;
-        }
-        
-        input[type=number] {
-            -moz-appearance: textfield;
-            appearance: textfield;
-        }
-        
-        /* Loading indicator */
-        .loading {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            color: var(--vscode-descriptionForeground);
-        }
+        html, body, #root { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; }
+        body { background-color: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
+        .loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: var(--vscode-descriptionForeground); }
     </style>
 </head>
 <body>

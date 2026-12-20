@@ -1,34 +1,157 @@
 /**
- * Main webview React application entry point
+ * Block diagram editor webview.
+ *
+ * The editor itself is shared with the Easy Spin web app and lives in
+ * @audiofab-io/easy-spin-ui/diagram-editor. This file is only the adapter:
+ * it turns the extension host's postMessage protocol
+ * (BlockDiagramEditorProvider) into the editor's props and host interface.
  */
 
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BlockDiagramEditor } from './components/BlockDiagramEditor';
+import {
+    BlockDiagramEditor,
+    type BlockMenuItem,
+    type DiagramEditorHost,
+} from '@audiofab-io/easy-spin-ui/diagram-editor';
+import type { Block, BlockGraph, BlockMetadata } from '@audiofab-io/fv1-core/blockDiagram';
 
-// Get the VS Code API
-declare const acquireVsCodeApi: () => any;
+declare const acquireVsCodeApi: () => { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
 
-// Wait for DOM to be ready
-console.log('[Webview] Script loaded');
+// ── Request/response over postMessage ────────────────────────────────────
+
+let nextRequestId = 1;
+const pending = new Map<string, { resolve: (msg: any) => void; reject: (err: Error) => void }>();
+
+/** Post a request and resolve with the extension's response carrying the same requestId. */
+function request<T>(message: Record<string, unknown>, pick: (response: any) => T): Promise<T> {
+    const requestId = `r${nextRequestId++}`;
+    return new Promise<T>((resolve, reject) => {
+        pending.set(requestId, {
+            resolve: (msg) => {
+                if (msg.error) reject(new Error(msg.error));
+                else resolve(pick(msg));
+            },
+            reject,
+        });
+        vscode.postMessage({ ...message, requestId });
+    });
+}
+
+window.addEventListener('message', (event: MessageEvent) => {
+    const msg = event.data;
+    if (msg && typeof msg.requestId === 'string') {
+        const entry = pending.get(msg.requestId);
+        if (entry) {
+            pending.delete(msg.requestId);
+            entry.resolve(msg);
+        }
+    }
+});
+
+const host: DiagramEditorHost = {
+    toDisplayValue: (blockType, parameterId, codeValue) =>
+        request({ type: 'convertToDisplay', blockType, parameterId, codeValue }, r => r.displayValue as number),
+    toCodeValue: (blockType, parameterId, displayValue) =>
+        request({ type: 'convertToCode', blockType, parameterId, displayValue }, r => r.codeValue as number),
+    getCustomLabel: (block: Block, connectedInputs: string[]) =>
+        request({
+            type: 'getCustomLabel',
+            blockId: block.id,
+            blockType: block.type,
+            parameters: block.parameters,
+            connectedInputs,
+        }, r => (r.label ?? null) as string | null),
+    showError: (message) => vscode.postMessage({ type: 'error', message }),
+};
+
+// ── App ──────────────────────────────────────────────────────────────────
+
+const App: React.FC = () => {
+    const [graph, setGraph] = useState<BlockGraph | null>(null);
+    const [metadata, setMetadata] = useState<BlockMetadata[]>([]);
+    const [paletteExpanded, setPaletteExpanded] = useState<string[] | undefined>(undefined);
+
+    useEffect(() => {
+        const onMessage = (event: MessageEvent) => {
+            const msg = event.data;
+            switch (msg?.type) {
+                case 'init':
+                    // Every edit we send comes back as an 'init' once the document
+                    // updates (with customBlocks embedded). Always adopt it: skipping
+                    // "our own" echoes goes wrong when several edits are in flight.
+                    setGraph(msg.graph);
+                    break;
+                case 'blockMetadata':
+                    setMetadata(msg.metadata);
+                    break;
+                case 'paletteState':
+                    setPaletteExpanded(msg.expandedCategories ?? []);
+                    break;
+            }
+        };
+        window.addEventListener('message', onMessage);
+        vscode.postMessage({ type: 'ready' });
+        return () => window.removeEventListener('message', onMessage);
+    }, []);
+
+    const onChange = useCallback((next: BlockGraph, info: { interacting: boolean }) => {
+        vscode.postMessage({
+            type: 'update',
+            graph: next,
+            isDragging: false,
+            isCreatingConnection: info.interacting,
+        });
+    }, []);
+
+    const onInteractionEnd = useCallback(() => vscode.postMessage({ type: 'dragEnd' }), []);
+
+    const onPaletteExpandedChange = useCallback((expanded: string[]) => {
+        vscode.postMessage({ type: 'savePaletteState', expandedCategories: expanded });
+    }, []);
+
+    const blockMenuItems = useCallback((block: Block): BlockMenuItem[] => [{
+        label: '📋 Copy Original ATL',
+        onClick: () => vscode.postMessage({ type: 'copyBlockATL', blockType: block.type }),
+    }], []);
+
+    const toolbar = useMemo(() => (
+        <button
+            className="view-button"
+            onClick={() => vscode.postMessage({ type: 'showAssembly' })}
+            title="Open generated assembly code in side-by-side editor"
+        >
+            📝 View Assembly
+        </button>
+    ), []);
+
+    if (!graph) return <div className="loading">Loading editor...</div>;
+
+    return (
+        <BlockDiagramEditor
+            graph={graph}
+            metadata={metadata}
+            host={host}
+            onChange={onChange}
+            onInteractionEnd={onInteractionEnd}
+            toolbar={toolbar}
+            blockMenuItems={blockMenuItems}
+            paletteExpanded={paletteExpanded}
+            onPaletteExpandedChange={onPaletteExpandedChange}
+        />
+    );
+};
 
 function initializeApp() {
-    console.log('[Webview] Initializing app...');
     const container = document.getElementById('root');
-    
     if (!container) {
         console.error('[Webview] Root container not found!');
         return;
     }
-    
-    console.log('[Webview] Root container found, creating React root...');
-    const root = createRoot(container);
-    root.render(<BlockDiagramEditor vscode={vscode} />);
-    console.log('[Webview] React app rendered');
+    createRoot(container).render(<App />);
 }
 
-// Initialize when DOM is ready
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initializeApp);
 } else {
