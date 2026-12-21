@@ -25,6 +25,8 @@
   assistant, and adds **measure_diagram**, which runs a diagram in the simulator and reports
   levels, clipping, echo timing, decay and runaway feedback, so the agent can check a patch
   sounds like what you asked for and not just that it compiles
+- New block: **Invert** (Gain/Mixing) flips an audio signal's polarity, for dry + wet /
+  dry - wet stereo. Control's Invert (1 - x) is unchanged
 - Bump fv1-core to 0.14.0 and easy-spin-ui to 0.4.0
 
 ## [1.8.8]

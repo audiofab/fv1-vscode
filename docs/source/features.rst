@@ -213,7 +213,8 @@ The extension includes a comprehensive library of effects and utilities:
    shaping, Invert, Ramp / Sin-Cos / Entropy LFOs, Tremolizer
 
 **Gain/Mixing**
-   2:1, 3:1, 4:1 and Stereo 2:1 Mixers, three Crossfade laws, Volume, Gain Boost
+   2:1, 3:1, 4:1 and Stereo 2:1 Mixers, three Crossfade laws, Volume, Gain Boost,
+   Rectifier, Invert (audio polarity flip)
 
 **Filter**
    1-pole Low/High-Pass, 2-pole State Variable (SVF), Shelving Low/High-Pass, Auto-Wah,
