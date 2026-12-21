@@ -353,36 +353,66 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
      * demand). Save writes it as a v3 .spnbank; Embed Slot Files into Bank
      * makes it work offline.
      */
-    public async openLibraryBank(): Promise<void> {
-        let banks: LibraryBank[];
-        try {
-            banks = await vscode.window.withProgress(
-                { location: vscode.ProgressLocation.Notification, title: 'Fetching the effects library…' },
-                () => this.library.listBanks());
-        } catch (err) {
-            const reason = err instanceof TemplateFetchError || err instanceof Error ? err.message : String(err);
-            vscode.window.showErrorMessage(`Could not fetch the library's banks: ${reason}`);
-            return;
-        }
-        if (banks.length === 0) {
-            vscode.window.showInformationMessage('The effects library has no banks published yet.');
-            return;
-        }
-        const picked = await vscode.window.showQuickPick(
-            banks.map(b => ({
-                label: b.name,
-                description: `${b.slots.length} effect${b.slots.length === 1 ? '' : 's'}`,
-                detail: b.description || b.slots.map(s => s.name || s.library).join(', '),
-                bank: b,
-            })),
-            {
-                title: 'New Bank from the Effects Library',
-                placeHolder: 'Choose a bank to open in the Pedal Simulator',
-                matchOnDetail: true,
+    public async openLibraryBank(): Promise<boolean> {
+        const picked = await this.pickLibraryBank();
+        if (!picked) return false;
+        if (!await this.confirmDiscardIfDirty()) return false;
+        await this.loadLibraryBank(picked);
+        return true;
+    }
+
+    /**
+     * The picker opens at once, busy while the index downloads, so there is
+     * always something on screen to cancel with Escape. A progress notification
+     * followed by a picker looked hung whenever the fetch was slow or the
+     * notification was hidden. `ignoreFocusOut` keeps the picker up when the
+     * simulator's webview takes focus as it loads.
+     */
+    private pickLibraryBank(): Promise<LibraryBank | undefined> {
+        type Item = vscode.QuickPickItem & { bank?: LibraryBank };
+        const qp = vscode.window.createQuickPick<Item>();
+        qp.title = 'New Bank from the Effects Library';
+        qp.placeholder = 'Fetching the effects library…';
+        qp.matchOnDetail = true;
+        qp.ignoreFocusOut = true;
+        qp.busy = true;
+        qp.enabled = false;
+
+        return new Promise<LibraryBank | undefined>(resolve => {
+            let done = false;
+            const finish = (bank: LibraryBank | undefined) => {
+                if (done) return;
+                done = true;
+                resolve(bank);
+                qp.dispose();
+            };
+            qp.onDidAccept(() => finish(qp.selectedItems[0]?.bank));
+            qp.onDidHide(() => finish(undefined));
+            qp.show();
+
+            this.library.listBanks().then(banks => {
+                if (done) return;
+                qp.busy = false;
+                qp.enabled = true;
+                if (banks.length === 0) {
+                    finish(undefined);
+                    vscode.window.showInformationMessage('The effects library has no banks published yet.');
+                    return;
+                }
+                qp.placeholder = 'Choose a bank to open in the Pedal Simulator';
+                qp.items = banks.map(b => ({
+                    label: b.name,
+                    description: `${b.slots.length} effect${b.slots.length === 1 ? '' : 's'}`,
+                    detail: b.description || b.slots.map(s => s.name || s.library).join(', '),
+                    bank: b,
+                }));
+            }, err => {
+                if (done) return;
+                finish(undefined);
+                const reason = err instanceof TemplateFetchError || err instanceof Error ? err.message : String(err);
+                vscode.window.showErrorMessage(`Could not fetch the library's banks: ${reason}`);
             });
-        if (!picked) return;
-        if (!await this.confirmDiscardIfDirty()) return;
-        await this.loadLibraryBank(picked.bank);
+        });
     }
 
     private async loadLibraryBank(libraryBank: LibraryBank): Promise<void> {

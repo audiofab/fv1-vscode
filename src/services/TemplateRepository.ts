@@ -86,6 +86,17 @@ const DEFAULT_BASE = 'https://raw.githubusercontent.com/audiofab/easy-spin-effec
 /** How long a successful index fetch is reused before going back to the network. */
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
+/**
+ * How long any one request may take. Without a limit, a stalled connection
+ * (a proxy, a half-open socket) leaves the caller's progress spinner turning
+ * forever, which looks exactly like a hung command.
+ */
+const FETCH_TIMEOUT_MS = 20 * 1000;
+
+function fetchWithTimeout(url: string): Promise<Response> {
+    return fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+}
+
 export class TemplateRepository {
     private cache: { at: number; templates: DiagramTemplate[] } | undefined;
 
@@ -136,7 +147,7 @@ export class TemplateRepository {
 
         let index: EffectIndex;
         try {
-            const response = await fetch(indexUrl);
+            const response = await fetchWithTimeout(indexUrl);
             if (!response.ok) {
                 throw new TemplateFetchError(`${indexUrl} returned ${response.status}`);
             }
@@ -192,7 +203,7 @@ export class TemplateRepository {
         }
         const url = `${this.baseUrl}/${entry.directoryPath}/${entry.file}.${entry.format}`;
         try {
-            const response = await fetch(url);
+            const response = await fetchWithTimeout(url);
             if (!response.ok) throw new TemplateFetchError(`${url} returned ${response.status}`);
             return { text: await response.text(), format: entry.format, name: entry.name || entry.file };
         } catch (err) {
@@ -204,7 +215,7 @@ export class TemplateRepository {
     /** The template's raw `.spndiagram` text. */
     public async fetchSource(template: DiagramTemplate): Promise<string> {
         try {
-            const response = await fetch(template.location);
+            const response = await fetchWithTimeout(template.location);
             if (!response.ok) {
                 throw new TemplateFetchError(
                     `${template.location} returned ${response.status}`);

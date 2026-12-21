@@ -202,8 +202,11 @@ export class CommandRegistry {
 
         // A bank of library effects, picked from what easy-spin-effects publishes.
         this.register('fv1.newBankFromLibrary', async () => {
-            await vscode.commands.executeCommand('fv1.pedalSimulator.focus');
-            await this.pedalSimulator.openLibraryBank();
+            // Pick first, then reveal: focusing the view while it loads can
+            // pull focus away from the picker.
+            if (await this.pedalSimulator.openLibraryBank()) {
+                await vscode.commands.executeCommand('fv1.pedalSimulator.focus');
+            }
         });
 
         // v3 banks: move programs between the .spnbank and files beside it.
