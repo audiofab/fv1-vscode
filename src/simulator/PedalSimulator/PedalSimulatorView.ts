@@ -14,7 +14,7 @@ import {
 } from '@audiofab-io/fv1-core/spnbank';
 import { withPotName } from './slotNames.js';
 import { BankSlotFileSystem, BANK_SLOT_SCHEME, sourceText } from './BankSlotFileSystem.js';
-import { TemplateRepository } from '../../services/TemplateRepository.js';
+import { TemplateRepository, TemplateFetchError, type LibraryBank } from '../../services/TemplateRepository.js';
 import { derivePotAssignments, blockRegistry, resolveEmbeddedBlocks, embedCustomBlocks } from '@audiofab-io/fv1-core/blockDiagram';
 import type { BlockDiagramDocumentManager } from '../../blockDiagram/BlockDiagramDocumentManager.js';
 
@@ -272,6 +272,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             case 'ready':                 await this.sendInit(); return;
             case 'requestClip':           await this.sendClipBytes(msg.id); return;
             case 'requestLoadBank':       await this.loadBankFromDialog(); return;
+            case 'requestLibraryBank':    await this.openLibraryBank(); return;
             case 'requestOpenBank':       await this.openDroppedBank(msg.uri); return;
             case 'requestSaveBank':       await this.saveBank(); return;
             case 'requestSaveAsBank':     await this.saveBankAs(); return;
@@ -344,6 +345,72 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         if (this.bankUri?.toString() === uri.toString()) return;   // already open
         if (!await this.confirmDiscardIfDirty()) return;
         await this.loadBank(uri);
+    }
+
+    /**
+     * Pick one of the banks the effects library publishes and open it as a new,
+     * unsaved bank whose slots name library effects (read-only, fetched on
+     * demand). Save writes it as a v3 .spnbank; Embed Slot Files into Bank
+     * makes it work offline.
+     */
+    public async openLibraryBank(): Promise<void> {
+        let banks: LibraryBank[];
+        try {
+            banks = await vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: 'Fetching the effects library…' },
+                () => this.library.listBanks());
+        } catch (err) {
+            const reason = err instanceof TemplateFetchError || err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Could not fetch the library's banks: ${reason}`);
+            return;
+        }
+        if (banks.length === 0) {
+            vscode.window.showInformationMessage('The effects library has no banks published yet.');
+            return;
+        }
+        const picked = await vscode.window.showQuickPick(
+            banks.map(b => ({
+                label: b.name,
+                description: `${b.slots.length} effect${b.slots.length === 1 ? '' : 's'}`,
+                detail: b.description || b.slots.map(s => s.name || s.library).join(', '),
+                bank: b,
+            })),
+            {
+                title: 'New Bank from the Effects Library',
+                placeHolder: 'Choose a bank to open in the Pedal Simulator',
+                matchOnDetail: true,
+            });
+        if (!picked) return;
+        if (!await this.confirmDiscardIfDirty()) return;
+        await this.loadLibraryBank(picked.bank);
+    }
+
+    private async loadLibraryBank(libraryBank: LibraryBank): Promise<void> {
+        const text = JSON.stringify({
+            version: '3.0',
+            name: libraryBank.name,
+            description: libraryBank.description,
+            slots: libraryBank.slots.map(s => ({
+                slot: s.slot,
+                library: s.library,
+                ...(s.name ? { name: s.name } : {}),
+                ...(s.controls?.length ? { controls: s.controls } : {}),
+            })),
+        });
+        this.detachBankFileWatcher();
+        this.bank = parseSpnBankJson(text, libraryBank.name);
+        this.bankUri = undefined;
+        // Not on disk yet, so it counts as unsaved: Save is offered, and
+        // closing or replacing it asks first.
+        this.bankDirty = true;
+        this.newBankToken();
+        const firstNonEmpty = this.bank.slots.findIndex(s => !isSlotEmpty(s));
+        if (firstNonEmpty >= 0) {
+            const slotUri = this.resolveSlotUri(this.bank.slots[firstNonEmpty]);
+            if (slotUri) this.trackedUri = slotUri;
+        }
+        await this.sendBankState();
+        await this.sendProgramUpdate();
     }
 
     private async loadBankFromDialog(): Promise<void> {
@@ -469,7 +536,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         }
         const defaultUri = this.bankUri
             ?? (vscode.workspace.workspaceFolders?.[0]
-                ? vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'new.spnbank')
+                ? vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, `${bankFileStem(this.bank.name)}.spnbank`)
                 : undefined);
         const saveUri = await vscode.window.showSaveDialog({
             defaultUri,
@@ -1725,6 +1792,7 @@ type WebviewMessage =
     | { type: 'ready' }
     | { type: 'requestClip'; id: string }
     | { type: 'requestLoadBank' }
+    | { type: 'requestLibraryBank' }
     | { type: 'requestOpenBank'; uri: string }
     | { type: 'requestSaveBank' }
     | { type: 'requestSaveAsBank' }
@@ -1837,4 +1905,13 @@ function uniqueFileName(stem: string, used: Set<string>): string {
     while (used.has(candidate)) candidate = `${stem}-${suffix++}`;
     used.add(candidate);
     return candidate;
+}
+
+/** A bank's name as a default file name: "Pitch and Chorus Effects" -> "pitch-and-chorus-effects". */
+function bankFileStem(name: string | undefined): string {
+    return (name ?? '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'new';
 }

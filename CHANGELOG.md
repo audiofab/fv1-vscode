@@ -11,6 +11,10 @@
   double-click a program name (or press F2) to rename it. A counter shows what fits on the
   Easy Spin II display. Names are saved in the `.spnbank` and written to the pedal's
   display when you program it; clear one to go back to the automatic name
+- **Banks from the effects library.** The Pedal Simulator's new **Library…** button (also
+  **FV-1: New Bank from Effects Library…** and Quick Actions) opens one of the ready-made
+  banks the Easy Spin effects library publishes, eight effects with their names and pot
+  labels, ready to audition and program to the pedal
 - New commands to move programs between a bank and files:
   - **FV-1: Embed Slot Files into Bank** copies each slot's file into the bank, optionally
     downloading library effects too, so the `.spnbank` alone works anywhere, offline included

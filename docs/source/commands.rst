@@ -74,6 +74,12 @@ Bank Commands (.spnbank)
    app, including self-contained ones, open the same way. It is also on the right-click
    menu of a ``.spnbank`` in the Explorer.
 
+**FV-1: New Bank from Effects Library…**
+   Pick one of the banks the Easy Spin effects library publishes (eight effects each, such
+   as Delays or Reverbs) and open it in the Pedal Simulator as a new, unsaved bank. The
+   simulator's **Library…** button and the Quick Actions view do the same. See
+   :ref:`library-banks`.
+
 **FV-1: Embed Slot Files into Bank**
    Copy each slot's program file into the bank, so the ``.spnbank`` alone carries every
    program: to share it, or to open it in the Easy Spin web app. You choose whether

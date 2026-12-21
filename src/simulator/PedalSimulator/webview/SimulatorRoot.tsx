@@ -273,6 +273,10 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
         vscodeApi.postMessage({ type: 'requestLoadBank' })
     }, [])
 
+    const handleLibraryBank = useCallback(() => {
+        vscodeApi.postMessage({ type: 'requestLibraryBank' })
+    }, [])
+
     const handleSaveBank = useCallback(() => {
         vscodeApi.postMessage({ type: 'requestSaveBank' })
     }, [])
@@ -371,6 +375,7 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
             <BankToolbar
                 bank={bank}
                 onLoad={handleLoadBank}
+                onLibrary={handleLibraryBank}
                 onSave={handleSaveBank}
                 onSaveAs={handleSaveBankAs}
                 onClose={handleCloseBank}
@@ -455,6 +460,8 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
 interface BankToolbarProps {
     bank: BankState | null
     onLoad: () => void
+    /** Open a bank from the effects library. */
+    onLibrary: () => void
     onSave: () => void
     onSaveAs: () => void
     onClose: () => void
@@ -463,7 +470,7 @@ interface BankToolbarProps {
 }
 
 function BankToolbar({
-    bank, onLoad, onSave, onSaveAs, onClose, onOpenBankFile, onExportHex,
+    bank, onLoad, onLibrary, onSave, onSaveAs, onClose, onOpenBankFile, onExportHex,
 }: BankToolbarProps) {
     const loaded = bank !== null
     const hasFile = bank?.bankPath != null
@@ -488,6 +495,9 @@ function BankToolbar({
             <div className="flex items-center gap-1.5 flex-wrap">
                 <ToolbarButton onClick={onLoad} title="Open a .spnbank file">
                     <FolderIcon /> Load…
+                </ToolbarButton>
+                <ToolbarButton onClick={onLibrary} title="Open a bank of eight effects from the Easy Spin effects library">
+                    <LibraryIcon /> Library…
                 </ToolbarButton>
                 {/*
                   No bank loaded: show only Load. Users build a bank by
@@ -610,6 +620,15 @@ function FolderIcon() {
     return (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
             <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+        </svg>
+    )
+}
+
+/** Books on a shelf. */
+function LibraryIcon() {
+    return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
+            <path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 4.5l3.5-1 3 15.5-3.5 1z" />
         </svg>
     )
 }

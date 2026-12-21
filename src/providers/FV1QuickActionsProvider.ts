@@ -34,9 +34,18 @@ export class FV1QuickActionsProvider implements vscode.TreeDataProvider<QuickAct
                     dark: vscode.Uri.file(path.join(this.context.extensionPath, 'resources', 'dark', 'spndiagram-file.svg'))
                 }
             ),
-            // Bank creation now lives in the Pedal Simulator view's
-            // "New Bank…" toolbar button, which keeps everything bank-
-            // related in one place.
+            // An empty bank needs no command: the Pedal Simulator starts one
+            // when you fill a slot. A bank of library effects does.
+            new QuickAction(
+                'New Bank from Library',
+                'Open a bank of eight effects from the Easy Spin effects library in the Pedal Simulator',
+                vscode.TreeItemCollapsibleState.None,
+                {
+                    command: 'fv1.newBankFromLibrary',
+                    title: 'New Bank from Library'
+                },
+                new vscode.ThemeIcon('library')
+            ),
             new QuickAction(
                 'Backup Pedal',
                 'Backup your Easy Spin pedal',

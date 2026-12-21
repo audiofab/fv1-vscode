@@ -37,10 +37,30 @@ interface IndexEntry {
     formats?: SourceFormat[];
 }
 
+/**
+ * A bank published in the effects library: up to eight library effects, by id,
+ * with the bank's own slot and pot names. `slots` are shaped like v3 .spnbank
+ * library slots, so they drop straight into a bank.
+ */
+export interface LibraryBank {
+    id: string;
+    name: string;
+    description: string;
+    sourceUrl?: string;
+    slots: {
+        slot: number;
+        library: string;
+        name?: string;
+        controls?: { pot: number; name: string; description?: string; unit?: string }[];
+    }[];
+}
+
 interface EffectIndex {
     version?: string;
     categories?: string[];
     effects: IndexEntry[];
+    /** Absent on indexes generated before banks were published. */
+    banks?: LibraryBank[];
 }
 
 export interface DiagramTemplate {
@@ -149,6 +169,15 @@ export class TemplateRepository {
             }))
             .sort((a, b) =>
                 a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    }
+
+    /**
+     * The banks the effects library publishes, each slot naming a library
+     * effect. Throws `TemplateFetchError` when the index can't be reached.
+     */
+    public async listBanks(): Promise<LibraryBank[]> {
+        const index = await this.fetchIndex();
+        return (index.banks ?? []).filter(b => b && Array.isArray(b.slots) && b.slots.length > 0);
     }
 
     /**

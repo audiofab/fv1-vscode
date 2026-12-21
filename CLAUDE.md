@@ -240,6 +240,12 @@ checking they agree — worth a compile-and-compare in `build-index.ts` before l
 change on the web side; its output then tracks whatever block-library version is bundled, unlike a
 `.spn`'s frozen bytes.
 
+**Library banks.** The same index carries `banks[]` (every `.spnbank` in easy-spin-effects, slots
+resolved to library effect ids by its build-index). `TemplateRepository.listBanks()` feeds the Pedal
+Simulator's **Library…** button / `fv1.newBankFromLibrary`, which opens the pick as an unsaved, dirty
+in-memory v3 bank of `library` slots (`PedalSimulatorView.openLibraryBank`). Nothing new downstream:
+library slots already resolve through `fv1-slot:` URIs.
+
 The picker ([CommandRegistry.pickDiagramTemplate](src/services/CommandRegistry.ts)) is two-level:
 categories, then the templates inside one, with Back offered both as the titlebar arrow and a
 visible row. Filtering applies to whichever level you are on.

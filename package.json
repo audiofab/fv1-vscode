@@ -201,6 +201,12 @@
         "category": "FV-1"
       },
       {
+        "command": "fv1.newBankFromLibrary",
+        "title": "New Bank from Effects Library…",
+        "category": "FV-1",
+        "icon": "$(library)"
+      },
+      {
         "command": "fv1.extractBankSlots",
         "title": "Extract Bank Slots to Files",
         "category": "FV-1"

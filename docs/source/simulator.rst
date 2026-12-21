@@ -84,6 +84,22 @@ Two commands move programs between the bank and files (see :doc:`commands`):
    A bank that uses library effects needs an internet connection to load them. Embed them
    first if you want to use the bank offline.
 
+.. _library-banks:
+
+Banks from the Effects Library
+""""""""""""""""""""""""""""""
+
+The Easy Spin effects library also publishes ready-made banks of eight effects, such as
+Delays, Reverbs, and Pitch and Chorus. To open one, click **Library…** in the simulator
+toolbar, or run **FV-1: New Bank from Effects Library…** (also under Quick Actions). Then
+pick a bank.
+
+It opens as a new, unsaved bank with the bank's own program names and pot labels, so you
+can audition every slot and program all eight to the pedal at once. Its slots are library
+effects, so they are read-only and need an internet connection. Click **Save** to keep it
+as a ``.spnbank``, and run **FV-1: Embed Slot Files into Bank** (with library effects) if
+you want it to work offline.
+
 How to Use the Simulator
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
