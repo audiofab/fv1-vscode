@@ -44,7 +44,12 @@
     sine. It steers a ramp LFO to the target and reads it with hardware interpolation
   - **Triangle LFO** (Control) is a software triangle LFO with a quadrature second output,
     bipolar or unipolar, that uses none of the hardware LFOs
-- Bump fv1-core to 0.14.0 and easy-spin-ui to 0.4.0
+  - **Stereo Spread** (Gain/Mixing) turns a mono effect into a stereo one: Left = dry + wet,
+    Right = dry - wet, so the dry sits in the centre and the effect spreads wide. Takes two
+    wet voices and has a Mix control (with CV)
+- The **Chorus** block has a new **LFO Phase** option. Set one of two Chorus blocks (on LFO 0
+  and LFO 1, same rate) to Inverted for a phase-locked stereo pair 180 degrees apart
+- Bump fv1-core to 0.15.0 and easy-spin-ui to 0.4.0
 
 ## [1.8.8]
 

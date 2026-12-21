@@ -220,7 +220,8 @@ The extension includes a comprehensive library of effects and utilities:
 
 **Gain/Mixing**
    2:1, 3:1, 4:1 and Stereo 2:1 Mixers, three Crossfade laws, Volume, Gain Boost,
-   Rectifier, Invert (audio polarity flip)
+   Rectifier, Invert (audio polarity flip), Stereo Spread (mono in, stereo out: dry in the
+   centre, the wet spread wide across Left and Right)
 
 **Filter**
    1-pole Low/High-Pass, 2-pole State Variable (SVF), Shelving Low/High-Pass, Auto-Wah,
@@ -230,7 +231,8 @@ The extension includes a comprehensive library of effects and utilities:
    Simple Delay, Three-Tap Delay, Eight-Tap Delay, MN3011 Multitap BBD Delay
 
 **Effects - Modulation**
-   Chorus, 4-Voice Chorus, Flanger, Phaser, Harmonic Tremolo, Organ Synth, Guitar Synth,
+   Chorus (its LFO Phase option pairs two Chorus blocks 180 degrees apart for stereo),
+   4-Voice Chorus, Flanger, Phaser, Harmonic Tremolo, Organ Synth, Guitar Synth,
    Servo Delay (a delay tap that follows any control signal, so the sweep can be any shape)
 
 **Effects - Pitch**
