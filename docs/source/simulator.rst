@@ -30,6 +30,39 @@ Program Bank Management
 
 The Pedal Simulator also serves as your visual bank editor. You can drag and drop ``.spn`` or ``.spndiagram`` files into any of the 8 slots to build out a program bank (``.spnbank`` file), then program them all to the pedal in one go.
 
+.. _bank-slot-sources:
+
+Where a Slot's Program Lives
+""""""""""""""""""""""""""""
+
+A slot gets its program in one of three ways:
+
+- **A file** beside the bank, the usual case when you drop a file onto a slot.
+- **Embedded** in the bank itself: a block diagram, ``.spn`` assembly or Intel HEX. A
+  self-contained bank exported from the Easy Spin web app is made of these, so it needs
+  no other files.
+- **A library effect**, named by its id in the Easy Spin effects library and downloaded
+  when needed. The web app writes these when you add a library effect to a bank without
+  exporting it self-contained.
+
+All three behave the same in the simulator: you can audition, open, program and export
+any slot. Opening an embedded slot gives you an editor tab for the program inside the
+bank; saving that tab writes the change back into the bank. Library effects are
+read-only. To change one, extract it to a file first.
+
+Two commands move programs between the bank and files (see :doc:`commands`):
+
+- **FV-1: Embed Slot Files into Bank** copies file slots into the bank, and optionally
+  downloads library effects too. The result is a single ``.spnbank`` that works on any
+  machine and in the web app, offline included. Block diagrams take their custom blocks
+  with them.
+- **FV-1: Extract Bank Slots to Files** writes embedded and library programs out as files
+  beside the bank, for editing and version control.
+
+.. note::
+   A bank that uses library effects needs an internet connection to load them. Embed them
+   first if you want to use the bank offline.
+
 How to Use the Simulator
 ^^^^^^^^^^^^^^^^^^^^^^^^
 

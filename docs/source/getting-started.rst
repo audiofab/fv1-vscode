@@ -14,7 +14,7 @@ Block diagrams provide a visual way to create effects without writing assembly c
    :alt: Quick Actions Sidebar
    :align: center
 
-2. Click **"New Block Diagram"**
+2. Click **"New Block Diagram"**, then pick an empty diagram or a published effect to start from
 
 3. Choose a location and filename for your diagram
 
@@ -45,15 +45,18 @@ Creating Your First Program Bank
 
 You can organize multiple programs (assembly or block diagrams) into a bank of 8 slots:
 
-1. Open the **Quick Actions** sidebar
+1. Open the **Pedal Simulator** (Command Palette → "FV-1: Open Pedal Simulator")
 
-2. Click **"New Program Bank"**
+2. Drag ``.spn`` or ``.spndiagram`` files from the File Explorer onto bank slots, or use the
+   ``+`` button on an empty slot
 
-3. Choose a location and filename
+3. Save the bank as a ``.spnbank`` file
 
-4. Drag ``.spn`` or ``.spndiagram`` files from the File Explorer onto bank slots
+4. Use the pedal's write button to program all the slots to your pedal
 
-5. Click the **"Program Bank"** button to load all programs to your pedal
+A bank can also carry its programs inside the ``.spnbank`` file instead of pointing at
+files beside it, which is how the Easy Spin web app exports banks. See
+:ref:`bank-slot-sources`.
 
 Assembly Programming
 --------------------
@@ -73,9 +76,10 @@ Test your effects without hardware:
 
 1. Open a block diagram or assembly file
 
-2. Click the **"Simulate"** button in the block diagram editor or press ``Ctrl+Shift+P`` and select "FV-1: Run In Simulator"
+2. Press ``Ctrl+Shift+P`` and select "FV-1: Open Pedal Simulator" to hear it, or
+   "FV-1: Launch Debugger" (``F5``) for the low-level debugger
 
-3. The simulator provide the following features:
+3. Between them, the simulator and debugger provide the following features:
    
    - **Audio Monitor**: Hear your effect in real-time
    - **Oscilloscope**: Visualize any register or signal

@@ -1,5 +1,32 @@
 # Change Log
 
+## [1.9.0]
+
+- **Banks can carry their programs.** A `.spnbank` slot can now hold its program inside the
+  bank, or name an effect from the Easy Spin effects library, instead of pointing at a file
+  beside it. Such banks, including the self-contained banks the Easy Spin web app exports,
+  open in the Pedal Simulator and simulate, edit, program and export to HEX like any other.
+  Embedded programs are editable in place; library effects are read-only.
+- New commands to move programs between a bank and files:
+  - **FV-1: Embed Slot Files into Bank** copies each slot's file into the bank, optionally
+    downloading library effects too, so the `.spnbank` alone works anywhere, offline included
+  - **FV-1: Extract Bank Slots to Files** does the reverse, writing each embedded or library
+    program to a file beside the bank so you can edit it and keep it under version control
+- **Diagrams carry their custom blocks.** A `.spndiagram` now stores the source of every
+  custom block it uses, so it opens, edits and compiles on another machine or in the Easy
+  Spin web app without the `.atl` files. Blocks installed on your machine take precedence
+  over the copies inside a diagram.
+- The block diagram editor is now shared with the Easy Spin web app, and picks up:
+  - a search box in the block palette
+  - resizable palette and properties panels (drag the edge, double-click to reset); the
+    widths are remembered
+  - `Escape` clears the selection and cancels a connection in progress
+- AI Patch Builder: the MCP server now uses the same tools as the Easy Spin web app's AI
+  assistant, and adds **measure_diagram**, which runs a diagram in the simulator and reports
+  levels, clipping, echo timing, decay and runaway feedback, so the agent can check a patch
+  sounds like what you asked for and not just that it compiles
+- Bump fv1-core to 0.14.0 and easy-spin-ui to 0.4.0
+
 ## [1.8.8]
 
 - Bump easy-spin-ui to 0.3.16 and fv1-core to 0.13.12

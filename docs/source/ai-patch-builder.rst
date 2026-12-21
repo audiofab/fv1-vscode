@@ -30,10 +30,22 @@ agent calls on demand:
    the heart of the loop: the agent drafts, validates, fixes what the compiler reports, and
    repeats until the patch is correct.
 
+**Measure**
+   Run a diagram in the FV-1 simulator with a test signal (an impulse, noise, a sine, or
+   silence) and report what comes out: levels, clipping, echo timing, reverb decay time
+   and runaway feedback. This lets the agent check that a patch *sounds* like what you
+   asked for, such as an echo at the right time or a reverb tail that dies away, and not
+   just that it compiles.
+
 **Author new blocks**
    When no existing block does the job, the agent can read the Audiofab Template Language
    (ATL) reference, study a similar block's source, and write a brand-new custom ``.atl``
    block on the fly — then use it immediately in your diagram.
+
+.. note::
+
+   These are the same tools behind the AI assistant in the Easy Spin web app's Effect
+   Editor, so an agent behaves the same in either place.
 
 Requirements
 ------------

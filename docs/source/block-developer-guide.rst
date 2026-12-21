@@ -221,7 +221,7 @@ The easiest way to start writing a new block is to use an existing one as a temp
 
 1. Open a block diagram (``.spndiagram``).
 2. Right-click any block on the canvas.
-3. Select **"Copy ATL Source"** from the context menu.
+3. Select **"Copy Original ATL"** from the context menu.
 4. The raw ATL (metadata and assembly) is now in your clipboard. You can paste this into a new ``.atl`` file and modify it.
 
 Custom Block Paths
@@ -245,6 +245,27 @@ After you've added new ``.atl`` files or modified existing ones in your custom p
 1. Open the Command Palette (``Ctrl+Shift+P``).
 2. Run the command **"FV-1: Refresh Custom Blocks"**.
 3. The block registry will be reloaded, and any open block diagrams will immediately update to show the new or changed blocks in the palette.
+
+.. _embedded-custom-blocks:
+
+Custom Blocks Inside Diagrams
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Every time you edit a diagram, the full ``.atl`` source of each custom block it uses is
+stored inside the ``.spndiagram`` (built-in blocks are not, as every copy of the extension
+already has them). That makes a diagram self-contained: it opens, edits and
+compiles on a machine that doesn't have your custom block paths set up, and in the Easy
+Spin web app.
+
+When both are available, the block **installed** on your machine wins over the copy
+stored in the diagram. Embedded copies only fill in blocks you don't have. So if you
+change a custom block's ``.atl`` file and refresh, diagrams that use it pick up your new
+version, and their stored copy is updated the next time you edit them.
+
+.. note::
+   Blocks are matched by their ``type`` id. Because the installed block wins, a diagram
+   from someone else that uses a block with the same ``type`` as one of yours is compiled
+   with *your* version. Give blocks you share distinctive ``type`` ids.
 
 Tips and Tricks
 ---------------

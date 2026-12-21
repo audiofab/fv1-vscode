@@ -7,7 +7,15 @@ Editor Features
 ---------------
 
 **Parameters Panel**
-   Click on a block to view and modify its parameters in the right panel. Changes apply immediately with live compilation and instant feedback.
+   Click on a block to view and modify its parameters in the right panel. Changes apply immediately with live compilation and instant feedback. The panel appears only while a block is selected; click empty canvas or press ``Escape`` to close it.
+
+**Block Search**
+   Type in the search box at the top of the palette to find a block by name.
+
+**Resizable Panels**
+   Drag the edge of the block palette or the Properties panel to make it wider or
+   narrower; double-click the edge to restore the default. The widths are remembered
+   across diagrams and sessions.
 
 **Lasso Selection**
    ``Ctrl+Click`` and drag on empty canvas to select multiple blocks at once. This is useful for moving groups of blocks together.
@@ -29,7 +37,7 @@ Editor Features
 Starting a Diagram
 ------------------
 
-**FV-1: Create new block diagram** asks what to start from: an empty diagram, or one of the
+**FV-1: New block diagram program (.spndiagram) from template…** asks what to start from: an empty diagram, or one of the
 published effects as a template, browsed by category. Starting from a template that already
 does something close to what you want is usually faster than wiring it up from scratch — and
 it is a good way to see how an effect is put together.
@@ -63,6 +71,17 @@ Creating Blocks and Connections
 4. **Delete Connections**
    
    Click on a connection line and press ``Delete``, or select both blocks and press ``Delete``.
+
+Sharing Diagrams
+----------------
+
+A ``.spndiagram`` carries the source of every custom block it uses. Send it to someone, or
+open it in the Easy Spin web app, and it renders, edits and compiles without the ``.atl``
+files. If the machine opening it has a block with the same ``type`` id installed, the
+installed block is used instead of the copy in the diagram. See :ref:`embedded-custom-blocks`.
+
+The editor itself is shared with the Easy Spin web app, so a diagram looks and behaves the
+same in both.
 
 Block Types
 -----------
@@ -187,7 +206,7 @@ Here's a typical workflow:
 4. Add an **Output** block (DAC)
 5. Connect: Input → Reverb → Mix → Output
 6. Adjust reverb parameters using the Properties panel
-7. Press ``Ctrl+Shift+P`` and then select "FV-1: Run In Simulator" to simulate, or "FV-1: Assemble current file and load to EEPROM" to load to a slot in your pedal
+7. Press ``Ctrl+Shift+P`` and then select "FV-1: Open Pedal Simulator" to simulate, or "FV-1: Assemble current file and load to EEPROM" to load to a slot in your pedal
 
 Next Steps
 ----------

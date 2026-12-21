@@ -12,6 +12,26 @@ A: No! You can write, test, and export code without hardware. The integrated sim
 
 A: Absolutely! You can mix ``.spn`` assembly files and ``.spndiagram`` block files in the same bank. Create a program bank and add whichever type you prefer to each slot.
 
+**Q: Can I open banks and diagrams from the Easy Spin web app?**
+
+A: Yes. The web app and the extension read and write the same ``.spndiagram`` and
+``.spnbank`` files, and share the same block diagram editor. A self-contained bank exported
+from the web app carries its programs inside it and opens in the Pedal Simulator as-is. A
+bank that names effects from the online effects library downloads them when needed; run
+**FV-1: Embed Slot Files into Bank** to make it work offline. See :ref:`bank-slot-sources`.
+
+**Q: I sent someone a diagram that uses my custom blocks. Do they need my .atl files?**
+
+A: No. A ``.spndiagram`` stores the source of every custom block it uses, so it opens and
+compiles without them. See :ref:`embedded-custom-blocks`.
+
+**Q: How do I share a whole bank as a single file?**
+
+A: Open it in the Pedal Simulator, run **FV-1: Embed Slot Files into Bank**, choose
+*Files and library effects*, and save the bank. The ``.spnbank`` then carries every program
+and needs nothing else. **FV-1: Extract Bank Slots to Files** turns it back into separate
+files.
+
 **Q: Where can I find the generated assembly code from my block diagram?**
 
 A: Open the ``.spndiagram`` file and click the "View Assembly" button.

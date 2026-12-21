@@ -58,6 +58,15 @@ Create FV-1 programs visually without writing assembly code:
    browsed by category and fetched from the Audiofab effects repository, so the list grows
    without needing an extension update.
 
+🧳 **Portable Diagrams**
+   A diagram stores the source of every custom block it uses, so you can send a
+   ``.spndiagram`` to someone, or open it in the Easy Spin web app, without the ``.atl``
+   files that go with it.
+
+🌐 **Shared with the Easy Spin Web App**
+   The same editor runs in the Easy Spin web app, so a diagram looks and behaves the same
+   in both. Search the palette, and resize the palette and Properties panels to suit.
+
 
 Pedal Simulator and Bank Management
 -----------------------------------
@@ -82,6 +91,12 @@ The integrated Pedal Simulator provides a highly interactive, 3D pedal UI for te
 
 🔄 **Mix and Match**
    Combine assembly and block diagram programs in a single bank.
+
+📦 **Self-Contained Banks**
+   A bank can carry its programs inside the ``.spnbank`` instead of pointing at files, or
+   name effects from the Easy Spin effects library. Banks exported from the Easy Spin web
+   app open directly, and **Embed Slot Files into Bank** / **Extract Bank Slots to Files**
+   move programs between a bank and the files beside it. See :ref:`bank-slot-sources`.
 
 ⚙️ **Batch Programming**
    Program individual slots or the entire bank at once to your Easy Spin hardware.
