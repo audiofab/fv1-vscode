@@ -29,8 +29,14 @@
   assistant, and adds **measure_diagram**, which runs a diagram in the simulator and reports
   levels, clipping, echo timing, decay and runaway feedback, so the agent can check a patch
   sounds like what you asked for and not just that it compiles
-- New block: **Invert** (Gain/Mixing) flips an audio signal's polarity, for dry + wet /
-  dry - wet stereo. Control's Invert (1 - x) is unchanged
+- New blocks:
+  - **Invert** (Gain/Mixing) flips an audio signal's polarity, for dry + wet / dry - wet
+    stereo. Control's Invert (1 - x) is unchanged
+  - **Servo Delay** (Effects / Modulation) is a modulated delay tap that follows any control
+    signal, so the sweep can be any shape (triangle, curved, stepped), not just the hardware
+    sine. It steers a ramp LFO to the target and reads it with hardware interpolation
+  - **Triangle LFO** (Control) is a software triangle LFO with a quadrature second output,
+    bipolar or unipolar, that uses none of the hardware LFOs
 - Bump fv1-core to 0.14.0 and easy-spin-ui to 0.4.0
 
 ## [1.8.8]

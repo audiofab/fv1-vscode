@@ -215,7 +215,8 @@ The extension includes a comprehensive library of effects and utilities:
 
 **Control**
    Potentiometers, Constants, Envelope Follower, Smoother, Scale/Offset, Power curve
-   shaping, Invert, Ramp / Sin-Cos / Entropy LFOs, Tremolizer
+   shaping, Invert, Ramp / Sin-Cos / Entropy LFOs, Triangle LFO (software, with a
+   quadrature output; uses no hardware LFO), Tremolizer
 
 **Gain/Mixing**
    2:1, 3:1, 4:1 and Stereo 2:1 Mixers, three Crossfade laws, Volume, Gain Boost,
@@ -229,7 +230,8 @@ The extension includes a comprehensive library of effects and utilities:
    Simple Delay, Three-Tap Delay, Eight-Tap Delay, MN3011 Multitap BBD Delay
 
 **Effects - Modulation**
-   Chorus, 4-Voice Chorus, Flanger, Phaser, Harmonic Tremolo, Organ Synth, Guitar Synth
+   Chorus, 4-Voice Chorus, Flanger, Phaser, Harmonic Tremolo, Organ Synth, Guitar Synth,
+   Servo Delay (a delay tap that follows any control signal, so the sweep can be any shape)
 
 **Effects - Pitch**
    Pitch Shift, Octave Up & Down, Sub-Octave Synth, Pitch Offset and Dual Pitch Offset
