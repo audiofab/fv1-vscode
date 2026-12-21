@@ -93,8 +93,81 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
  */
 const FETCH_TIMEOUT_MS = 20 * 1000;
 
-function fetchWithTimeout(url: string): Promise<Response> {
-    return fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+/**
+ * GET a URL as text, giving up after FETCH_TIMEOUT_MS. The limit is a timer
+ * raced against the whole request, body included, rather than only an abort
+ * signal: the `fetch` an extension host provides is not always the platform's
+ * own, and one that ignores the signal would otherwise wait forever.
+ */
+/**
+ * VS Code replaces the extension host's `fetch` with one that looks up a proxy
+ * for every request. On some installations that lookup never answers, and
+ * every request hangs, though the plain Node `fetch` (which VS Code keeps as
+ * `__vscodeOriginalFetch`) gets through at once. So the replacement goes first,
+ * as proxies need it, and the original is tried too if no answer has come
+ * after FALLBACK_AFTER_MS, or as soon as the first fails. Whichever answers is
+ * tried first for the rest of the session.
+ */
+const FALLBACK_AFTER_MS = 4 * 1000;
+let preferOriginalFetch = false;
+
+interface TextResponse { ok: boolean; status: number; text: string }
+
+async function fetchText(route: typeof fetch, url: string, signal: AbortSignal): Promise<TextResponse> {
+    const response = await route(url, { signal });
+    return { ok: response.ok, status: response.status, text: await response.text() };
+}
+
+/**
+ * GET a URL as text, giving up after FETCH_TIMEOUT_MS. The limit is a timer
+ * raced against the whole request, body included, not only an abort signal,
+ * which a stuck `fetch` may never act on.
+ */
+async function getText(url: string): Promise<TextResponse> {
+    const patched = globalThis.fetch;
+    const original = (globalThis as { __vscodeOriginalFetch?: typeof fetch }).__vscodeOriginalFetch;
+    const routes = original && original !== patched
+        ? (preferOriginalFetch ? [original, patched] : [patched, original])
+        : [patched];
+
+    const controller = new AbortController();
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    try {
+        return await new Promise<TextResponse>((resolve, reject) => {
+            const errors: unknown[] = [];
+            let started = 0;
+            let settled = false;
+            const startNext = () => {
+                if (settled || started >= routes.length) return;
+                const route = routes[started++];
+                fetchText(route, url, controller.signal).then(response => {
+                    if (settled) return;
+                    settled = true;
+                    if (routes.length > 1) preferOriginalFetch = route === original;
+                    resolve(response);
+                }, err => {
+                    errors.push(err);
+                    if (settled) return;
+                    if (errors.length === routes.length) {
+                        settled = true;
+                        reject(errors[0]);
+                    } else {
+                        startNext();
+                    }
+                });
+            };
+            startNext();
+            timers.push(setTimeout(startNext, FALLBACK_AFTER_MS));
+            timers.push(setTimeout(() => {
+                if (settled) return;
+                settled = true;
+                reject(new Error(`no response after ${FETCH_TIMEOUT_MS / 1000} s`));
+            }, FETCH_TIMEOUT_MS));
+        });
+    } finally {
+        timers.forEach(clearTimeout);
+        controller.abort();   // cancels a route still in flight
+    }
 }
 
 export class TemplateRepository {
@@ -147,11 +220,11 @@ export class TemplateRepository {
 
         let index: EffectIndex;
         try {
-            const response = await fetchWithTimeout(indexUrl);
+            const response = await getText(indexUrl);
             if (!response.ok) {
                 throw new TemplateFetchError(`${indexUrl} returned ${response.status}`);
             }
-            index = (await response.json()) as EffectIndex;
+            index = JSON.parse(response.text) as EffectIndex;
         } catch (err) {
             if (err instanceof TemplateFetchError) throw err;
             throw new TemplateFetchError(
@@ -203,9 +276,9 @@ export class TemplateRepository {
         }
         const url = `${this.baseUrl}/${entry.directoryPath}/${entry.file}.${entry.format}`;
         try {
-            const response = await fetchWithTimeout(url);
+            const response = await getText(url);
             if (!response.ok) throw new TemplateFetchError(`${url} returned ${response.status}`);
-            return { text: await response.text(), format: entry.format, name: entry.name || entry.file };
+            return { text: response.text, format: entry.format, name: entry.name || entry.file };
         } catch (err) {
             if (err instanceof TemplateFetchError) throw err;
             throw new TemplateFetchError(`Could not download library effect "${id}"`, err);
@@ -215,12 +288,12 @@ export class TemplateRepository {
     /** The template's raw `.spndiagram` text. */
     public async fetchSource(template: DiagramTemplate): Promise<string> {
         try {
-            const response = await fetchWithTimeout(template.location);
+            const response = await getText(template.location);
             if (!response.ok) {
                 throw new TemplateFetchError(
                     `${template.location} returned ${response.status}`);
             }
-            return await response.text();
+            return response.text;
         } catch (err) {
             if (err instanceof TemplateFetchError) throw err;
             throw new TemplateFetchError(

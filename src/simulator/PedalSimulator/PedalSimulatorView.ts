@@ -386,7 +386,12 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
                 resolve(bank);
                 qp.dispose();
             };
-            qp.onDidAccept(() => finish(qp.selectedItems[0]?.bank));
+            // Enter while the list is still loading selects nothing: ignore it
+            // rather than treating it as a cancel.
+            qp.onDidAccept(() => {
+                const bank = qp.selectedItems[0]?.bank;
+                if (bank) finish(bank);
+            });
             qp.onDidHide(() => finish(undefined));
             qp.show();
 
@@ -406,6 +411,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
                     detail: b.description || b.slots.map(s => s.name || s.library).join(', '),
                     bank: b,
                 }));
+                qp.activeItems = qp.items.slice(0, 1);
             }, err => {
                 if (done) return;
                 finish(undefined);

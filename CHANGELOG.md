@@ -15,6 +15,9 @@
   **FV-1: New Bank from Effects Library…** and Quick Actions) opens one of the ready-made
   banks the Easy Spin effects library publishes, eight effects with their names and pot
   labels, ready to audition and program to the pedal
+- Downloads from the effects library (diagram templates, library banks and library slots)
+  no longer hang where VS Code's proxy lookup never answers: they fall back to a direct
+  connection, and report an error after 20 seconds instead of waiting forever
 - New commands to move programs between a bank and files:
   - **FV-1: Embed Slot Files into Bank** copies each slot's file into the bank, optionally
     downloading library effects too, so the `.spnbank` alone works anywhere, offline included
