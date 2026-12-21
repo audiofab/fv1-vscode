@@ -7,6 +7,10 @@
   beside it. Such banks, including the self-contained banks the Easy Spin web app exports,
   open in the Pedal Simulator and simulate, edit, program and export to HEX like any other.
   Embedded programs are editable in place; library effects are read-only.
+- **Rename programs and pots on the pedal.** In the Pedal Simulator, click a pot label or
+  double-click a program name (or press F2) to rename it. A counter shows what fits on the
+  Easy Spin II display. Names are saved in the `.spnbank` and written to the pedal's
+  display when you program it; clear one to go back to the automatic name
 - New commands to move programs between a bank and files:
   - **FV-1: Embed Slot Files into Bank** copies each slot's file into the bank, optionally
     downloading library effects too, so the `.spnbank` alone works anywhere, offline included

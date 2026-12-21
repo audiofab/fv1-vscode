@@ -24,6 +24,10 @@ interface BankSlotState {
     slotNumber: number
     path: string
     label: string
+    /** The label without the bank's own name (what clearing it gives back). */
+    nameAutomatic?: string
+    /** True when the bank names the slot something of its own. */
+    nameCustom?: boolean
     controls?: Array<{
         pot: 0 | 1 | 2
         name: string
@@ -46,14 +50,23 @@ interface BankState {
     programmingSlot: number | null
 }
 
+/** Present when the displayed pot labels belong to a bank slot, so can be renamed. */
+interface PotEditState {
+    slotIndex: number
+    automatic: [string, string, string]
+    custom: [boolean, boolean, boolean]
+}
+
 interface InitMessage {
     type: 'init'
     clips: ClipInfo[]
     defaultClipId: string | null
     program: ProgramPayload | null
-    bank: BankState | null
+    bank: BankState | null
+
     /** Pot labels for whatever is being simulated, bank or not. */
     potLabels?: [string, string, string]
+    potEdit?: PotEditState | null
 }
 
 interface ProgramUpdateMessage {
@@ -66,6 +79,7 @@ interface BankStateMessage {
     bank: BankState | null
     /** Pot labels for whatever is being simulated, bank or not. */
     potLabels?: [string, string, string]
+    potEdit?: PotEditState | null
 }
 
 interface ClipBytesMessage {
@@ -100,6 +114,7 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
     const [program, setProgram] = useState<ProgramPayload | null>(null)
     const [bank, setBank] = useState<BankState | null>(null)
     const [potLabels, setPotLabels] = useState<[string, string, string] | undefined>()
+    const [potEdit, setPotEdit] = useState<PotEditState | null>(null)
     const [zoom, setZoom] = useState(0.75)
     const [bankDragOver, setBankDragOver] = useState(false)
 
@@ -132,6 +147,7 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
                     setClips(msg.clips)
                     setBank(msg.bank)
                     setPotLabels(msg.potLabels)
+                    setPotEdit(msg.potEdit ?? null)
                     applyProgram(msg.program)
                     if (msg.defaultClipId) {
                         setSelectedClipId(msg.defaultClipId)
@@ -147,6 +163,7 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
                 case 'bankState': {
                     setBank(msg.bank)
                     setPotLabels(msg.potLabels)
+                    setPotEdit(msg.potEdit ?? null)
                     return
                 }
                 case 'clipBytes': {
@@ -290,6 +307,18 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
         vscodeApi.postMessage({ type: 'requestProgramSlot', slotIndex })
     }, [])
 
+    // ── Renaming (names land in the bank; Save writes them) ─────────────
+
+    const handleRenameSlot = useCallback((slotIndex: number, name: string | null) => {
+        vscodeApi.postMessage({ type: 'renameSlot', slotIndex, name })
+    }, [])
+
+    const potEditSlot = potEdit?.slotIndex
+    const handleRenamePot = useCallback((pot: 0 | 1 | 2, name: string | null) => {
+        if (potEditSlot === undefined) return
+        vscodeApi.postMessage({ type: 'renamePot', slotIndex: potEditSlot, pot, name })
+    }, [potEditSlot])
+
     // ── Derived state ────────────────────────────────────────────────────
 
     // Slot labels come from the loaded bank when present. PedalFace expects
@@ -370,6 +399,15 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
                     selectedSlot={selectedSlotForPedal}
                     onSelectSlot={handleSelectSlot}
                     slotLabels={slotLabels}
+                    onRenameSlot={bank ? handleRenameSlot : undefined}
+                    slotLabelsCustom={bank?.slots.map(s => s.nameCustom ?? false)}
+                    slotLabelsAutomatic={bank?.slots.map(s => s.nameAutomatic ?? '')}
+                    onRenamePot={potEdit ? handleRenamePot : undefined}
+                    potLabelsCustom={potEdit?.custom}
+                    potLabelsAutomatic={potEdit?.automatic}
+                    renameUnavailableReason={program && !potEdit
+                        ? 'Put this program in a bank slot to name its pots.'
+                        : undefined}
                     /* Slot callbacks are always wired — the "+" button works
                        without a bank loaded (auto-creates one), drag-drop
                        likewise creates a new bank, and Ctrl/right-click on

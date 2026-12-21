@@ -112,6 +112,11 @@ The integrated Pedal Simulator provides a highly interactive, 3D pedal UI for te
    shaping blocks — so a pot feeding a delay through a smoother reads *Delay Time*, not
    the name of the smoother's input. A bank's own control names, if it has them, win.
 
+✏️ **Rename on the Pedal**
+   Click a pot label, or double-click a program name, to rename it in place. The names
+   are saved in the bank and written to the pedal's display. See the Pedal Simulator
+   page for details.
+
 💾 **Export to HEX**
    Save your bank as Intel HEX for archival or use with other programmers. Unassigned
    slots are left out of the file, so flashing it won't disturb those slots on the pedal.

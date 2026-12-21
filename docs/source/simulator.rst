@@ -30,6 +30,27 @@ Program Bank Management
 
 The Pedal Simulator also serves as your visual bank editor. You can drag and drop ``.spn`` or ``.spndiagram`` files into any of the 8 slots to build out a program bank (``.spnbank`` file), then program them all to the pedal in one go.
 
+Naming Programs and Pots
+""""""""""""""""""""""""
+
+Program names and pot labels can be edited right on the pedal:
+
+- **Pot labels:** click the label above a knob, type, and press ``Enter`` (``Escape``
+  cancels). The labels belong to the bank slot that is playing, so this works when the
+  program is in a slot.
+- **Program names:** double-click a name in the slot list, click the pencil that appears
+  on hover, or press ``F2`` on a selected slot.
+
+While you type, a counter shows how much the Easy Spin II display can show: 12 characters
+for a pot label, 16 for a program name. Characters the pedal's font lacks are flagged, as
+they show as spaces on the pedal. A dot (•) marks a name of your own; clear the box, or
+click ↺ next to a pot label, to go back to the automatic name (the file's, the effect's,
+or what the diagram wires that pot to).
+
+Names are stored in the ``.spnbank`` (each slot's ``name`` and ``controls``), so like any
+other bank change they are kept when you save the bank. They are also what gets written to
+the pedal's display the next time you program it.
+
 .. _bank-slot-sources:
 
 Where a Slot's Program Lives

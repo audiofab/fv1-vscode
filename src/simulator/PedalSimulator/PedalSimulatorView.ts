@@ -12,6 +12,7 @@ import {
     type SpnBankFile,
     type SpnBankSlot,
 } from '@audiofab-io/fv1-core/spnbank';
+import { withPotName } from './slotNames.js';
 import { BankSlotFileSystem, BANK_SLOT_SCHEME, sourceText } from './BankSlotFileSystem.js';
 import { TemplateRepository } from '../../services/TemplateRepository.js';
 import { derivePotAssignments, blockRegistry, resolveEmbeddedBlocks, embedCustomBlocks } from '@audiofab-io/fv1-core/blockDiagram';
@@ -285,7 +286,41 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             case 'requestExportBankHex':  await this.exportBankHex(); return;
             case 'requestReadPedal':      await this.readPedalIntoBank(); return;
             case 'requestProgramSlot':    await this.programSlotToPedal(msg.slotIndex); return;
+            case 'renameSlot':            await this.renameSlot(msg.slotIndex, msg.name); return;
+            case 'renamePot':             await this.renamePot(msg.slotIndex, msg.pot, msg.name); return;
         }
+    }
+
+    // ── Renaming (from the pedal graphic) ───────────────────────────────
+
+    /**
+     * Name a slot's program. `null` drops the bank's own name, so the slot
+     * goes back to its file / diagram / library name. Like every bank edit this
+     * marks the bank unsaved; it reaches the .spnbank on Save.
+     */
+    private async renameSlot(slotIndex: number, name: string | null): Promise<void> {
+        const slot = this.bank?.slots[slotIndex];
+        if (!slot || isSlotEmpty(slot)) return;
+        const next = name?.trim() || undefined;
+        if (next === undefined) delete slot.name;
+        else slot.name = next;
+        this.bankDirty = true;
+        await this.sendBankState();
+    }
+
+    /**
+     * Name one pot of a slot, in the bank's `controls`, which outrank whatever
+     * the program's own wiring implies (see labelsForSlot). `null` clears the
+     * name. An entry that also carries a description or unit keeps them.
+     */
+    private async renamePot(slotIndex: number, pot: 0 | 1 | 2, name: string | null): Promise<void> {
+        const slot = this.bank?.slots[slotIndex];
+        if (!slot || isSlotEmpty(slot) || ![0, 1, 2].includes(pot)) return;
+        const controls = withPotName(slot.controls, pot, name);
+        if (controls) slot.controls = controls;
+        else delete slot.controls;
+        this.bankDirty = true;
+        await this.sendBankState();
     }
 
     // ── Bank operations ─────────────────────────────────────────────────
@@ -1285,6 +1320,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             program,
             bank: await this.serializeBankForWebview(),
             potLabels: await this.selectedSlotPotLabels(),
+            potEdit: await this.potEditState(),
         });
     }
 
@@ -1297,7 +1333,33 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
             // when no bank is loaded, which would drop the labels for exactly the
             // standalone-diagram case they matter most in.
             potLabels: await this.selectedSlotPotLabels(),
+            potEdit: await this.potEditState(),
         });
+    }
+
+    /**
+     * What the pedal graphic needs to let its pot labels be renamed: the bank
+     * slot they belong to, which ones are the bank's own names, and what each
+     * would be without them. Null when the program isn't in a bank slot, as
+     * there is then nowhere to keep a name.
+     */
+    private async potEditState(): Promise<WebviewPotEditState | null> {
+        const index = this.matchingSlotIndex();
+        const slot = index !== null ? this.bank?.slots[index] : undefined;
+        const uri = slot ? this.resolveSlotUri(slot) : undefined;
+        if (index === null || !slot || !uri) return null;
+        try {
+            const { labels } = await this.labelsForSlot(-1, uri);
+            const automatic = ([0, 1, 2] as const).map(pot => {
+                const label = labels.pots?.[pot];
+                return label === null ? '' : label ?? `Pot ${pot}`;
+            }) as [string, string, string];
+            const custom = ([0, 1, 2] as const).map(pot =>
+                !!slot.controls?.find(c => c.pot === pot)?.name?.trim()) as [boolean, boolean, boolean];
+            return { slotIndex: index, automatic, custom };
+        } catch {
+            return null;
+        }
     }
 
     /**
@@ -1377,6 +1439,8 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
                 slotNumber: s.slot,
                 path: s.path,
                 label: this.slotLabel(s),
+                nameAutomatic: this.automaticSlotLabel(s),
+                nameCustom: !isSlotEmpty(s) && !!s.name?.trim() && s.name.trim() !== this.automaticSlotLabel(s),
                 controls: s.controls,
             })),
             selectedSlotIndex: this.matchingSlotIndex(),
@@ -1390,7 +1454,11 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
 
     /** What a slot is called in the UI; empty for an unassigned slot. */
     private slotLabel(s: SpnBankSlot): string {
-        if (s.name) return s.name;
+        return s.name || this.automaticSlotLabel(s);
+    }
+
+    /** What a slot is called when the bank gives it no name of its own. */
+    private automaticSlotLabel(s: SpnBankSlot): string {
         switch (slotSourceOrder(s)[0]) {
             case 'path':
                 return path.basename(s.path);
@@ -1621,6 +1689,10 @@ interface WebviewBankState {
         slotNumber: number
         path: string
         label: string
+        /** The label without the bank's own name (what clearing it gives back). */
+        nameAutomatic: string
+        /** True when the bank names the slot something other than that. */
+        nameCustom: boolean
         controls?: SpnBankSlot['controls']
     }>
     /** Index of the slot currently playing (matches trackedUri), or null. */
@@ -1640,6 +1712,15 @@ interface WebviewBankState {
     programmingSlot: number | null
 }
 
+interface WebviewPotEditState {
+    /** The bank slot the displayed pot labels belong to. */
+    slotIndex: number
+    /** Each pot's label without the bank's `controls` ('' = known unused). */
+    automatic: [string, string, string]
+    /** Which pots the bank names itself. */
+    custom: [boolean, boolean, boolean]
+}
+
 type WebviewMessage =
     | { type: 'ready' }
     | { type: 'requestClip'; id: string }
@@ -1657,7 +1738,9 @@ type WebviewMessage =
     | { type: 'requestProgramBank' }
     | { type: 'requestExportBankHex' }
     | { type: 'requestReadPedal' }
-    | { type: 'requestProgramSlot'; slotIndex: number };
+    | { type: 'requestProgramSlot'; slotIndex: number }
+    | { type: 'renameSlot'; slotIndex: number; name: string | null }
+    | { type: 'renamePot'; slotIndex: number; pot: 0 | 1 | 2; name: string | null };
 
 /** The active tab's URI when it is a .spnbank, else undefined. */
 function activeBankTabUri(): vscode.Uri | undefined {
