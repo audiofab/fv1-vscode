@@ -1,5 +1,14 @@
 # Change Log
 
+## [1.9.1]
+
+- New **Opto Vibe** block (Effects → Modulation): a photocell phase-shift vibe. Four
+  staggered phase stages are swept by a lamp and light-dependent resistors, modelled on
+  measurements of an original late-60s unit, with a Chorus to Vibrato mix and separate
+  Vibrato and Lamp outputs
+- AI agents can pass a diagram to `validate_diagram` and `measure_diagram` as a JSON object
+  as well as a string; the tool schemas now say so
+
 ## [1.9.0]
 
 - **Banks can carry their programs.** A `.spnbank` slot can now hold its program inside the
