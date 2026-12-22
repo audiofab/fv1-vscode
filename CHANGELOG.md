@@ -1,6 +1,6 @@
 # Change Log
 
-## [Unreleased]
+## [1.9.2]
 
 - **Probe any signal in a block diagram.** Right-click a wire (**Probe this wire**) or an
   output port (**Probe this output**, which also works on outputs with nothing connected)
