@@ -6,6 +6,7 @@ import { StatusBarService } from './services/StatusBarService.js';
 import { CommandRegistry } from './services/CommandRegistry.js';
 import { FV1DocumentManager } from './core/fv1DocumentManager.js';
 import { BlockDiagramDocumentManager } from './blockDiagram/BlockDiagramDocumentManager.js';
+import { ProbeHub } from './blockDiagram/ProbeHub.js';
 import { blockRegistry } from '@audiofab-io/fv1-core/blockDiagram';
 import { reloadBlocks, getAgentWriteDir } from './blockDiagram/blockLoading.js';
 import { FV1QuickActionsProvider } from './providers/FV1QuickActionsProvider.js';
@@ -62,8 +63,12 @@ export function activate(context: vscode.ExtensionContext) {
     // Pedal-shaped real-time simulator, mounted in the Audiofab Easy Spin
     // activity-bar container. retainContextWhenHidden keeps the AudioContext
     // alive so playback survives collapsing the view.
+    // Wire probes travel between the diagram editor and the simulator through this.
+    const probeHub = new ProbeHub();
+    context.subscriptions.push(probeHub);
+
     const pedalSimulator = new PedalSimulatorView(
-        context, blockDiagramDocumentManager, programmerService, intelHexService, outputService,
+        context, blockDiagramDocumentManager, programmerService, intelHexService, outputService, probeHub,
     );
     context.subscriptions.push(
         vscode.window.registerWebviewViewProvider(
@@ -115,7 +120,7 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.languages.registerDefinitionProvider(assemblerSelector, new FV1DefinitionProvider(fv1DocumentManager))
     );
 
-    context.subscriptions.push(BlockDiagramEditorProvider.register(context, blockDiagramDocumentManager));
+    context.subscriptions.push(BlockDiagramEditorProvider.register(context, blockDiagramDocumentManager, probeHub));
 
     // 5. Register Commands
     const commandRegistry = new CommandRegistry(context, outputService, assemblyService, programmerService, intelHexService, effectExportService, blockDiagramDocumentManager, pedalSimulator);

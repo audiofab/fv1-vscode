@@ -11,9 +11,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
     BlockDiagramEditor,
+    ProbeRecorder,
     type BlockMenuItem,
     type DiagramPanelWidths,
     type DiagramEditorHost,
+    type DiagramProbe,
 } from '@audiofab-io/easy-spin-ui/diagram-editor';
 import type { Block, BlockGraph, BlockMetadata } from '@audiofab-io/fv1-core/blockDiagram';
 
@@ -74,6 +76,10 @@ const App: React.FC = () => {
     const [metadata, setMetadata] = useState<BlockMetadata[]>([]);
     const [paletteExpanded, setPaletteExpanded] = useState<string[] | undefined>(undefined);
     const [panelWidths, setPanelWidths] = useState<Partial<DiagramPanelWidths> | undefined>(undefined);
+    // Wire probes. The Pedal Simulator (another webview) records them; the
+    // extension host relays its batches here, into this recorder.
+    const [probes, setProbes] = useState<DiagramProbe[]>([]);
+    const probeFeed = useMemo(() => new ProbeRecorder(), []);
 
     useEffect(() => {
         const onMessage = (event: MessageEvent) => {
@@ -88,6 +94,14 @@ const App: React.FC = () => {
                 case 'blockMetadata':
                     setMetadata(msg.metadata);
                     break;
+                case 'probeConfig':
+                    // Which outputs the running program records: none unless
+                    // the simulator is playing this document.
+                    probeFeed.configure(msg.keys ?? []);
+                    break;
+                case 'probeData':
+                    probeFeed.ingest(msg.keys, msg.buckets, msg.probes, msg.data);
+                    break;
                 case 'paletteState':
                     setPaletteExpanded(msg.expandedCategories ?? []);
                     if (msg.panelWidths) setPanelWidths(msg.panelWidths);
@@ -97,7 +111,20 @@ const App: React.FC = () => {
         window.addEventListener('message', onMessage);
         vscode.postMessage({ type: 'ready' });
         return () => window.removeEventListener('message', onMessage);
-    }, []);
+    }, [probeFeed]);
+
+    // Tell the extension which outputs are probed. Only the set matters (it
+    // decides what the simulator compiles), not where the cards sit.
+    const probeTargets = useMemo(
+        () => probes.map(p => ({ blockId: p.blockId, portId: p.portId })),
+        [probes],
+    );
+    const probeKey = probeTargets.map(t => `${t.blockId}:${t.portId}`).join('|');
+    useEffect(() => {
+        vscode.postMessage({ type: 'setProbes', probes: probeTargets });
+        // probeKey stands in for probeTargets.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [probeKey]);
 
     const onChange = useCallback((next: BlockGraph, info: { interacting: boolean }) => {
         vscode.postMessage({
@@ -148,6 +175,9 @@ const App: React.FC = () => {
             onPaletteExpandedChange={onPaletteExpandedChange}
             panelWidths={panelWidths}
             onPanelWidthsChange={onPanelWidthsChange}
+            probes={probes}
+            onProbesChange={setProbes}
+            probeFeed={probeFeed}
         />
     );
 };

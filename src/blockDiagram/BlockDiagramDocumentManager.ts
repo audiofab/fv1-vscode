@@ -11,6 +11,7 @@ import {
     type BlockGraph,
     GraphCompiler,
     type CompilationResult,
+    type WireProbe,
     BlockRegistry,
 } from '@audiofab-io/fv1-core/blockDiagram';
 import { FV1_REG_COUNT, FV1_DELAY_SIZE } from '../core/hardwareLimits.js';
@@ -63,9 +64,19 @@ export class BlockDiagramDocumentManager {
     }
 
     /**
+     * A SIMULATOR build that keeps the probed outputs' registers (fv1-core
+     * CompileOptions.probes), for the Pedal Simulator to record. Not cached and
+     * not reported as diagnostics: the real program is the one the editor shows
+     * and the pedal gets. Never program the result into hardware.
+     */
+    public compileWithProbes(document: vscode.TextDocument, probes: WireProbe[]): CompilationResult {
+        return this.compileDocument(document, probes);
+    }
+
+    /**
      * Compile a document and return the result
      */
-    private compileDocument(document: vscode.TextDocument): CompilationResult {
+    private compileDocument(document: vscode.TextDocument, probes?: WireProbe[]): CompilationResult {
         try {
             const content = document.getText();
             const graph: BlockGraph = JSON.parse(content);
@@ -76,7 +87,7 @@ export class BlockDiagramDocumentManager {
                 clampReals: config.get<boolean>('clampReals') ?? true,
                 optimizationLevel: config.get<number>('optimizationLevel') ?? 2
             };
-            return this.compiler.compile(graph, hardwareOptions);
+            return this.compiler.compile(graph, probes?.length ? { ...hardwareOptions, probes } : hardwareOptions);
         } catch (error) {
             return {
                 success: false,

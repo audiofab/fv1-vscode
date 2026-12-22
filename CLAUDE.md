@@ -46,6 +46,18 @@ registry* (`resolveEmbeddedBlocks` over the installed one; installed wins, embed
 uses it for metadata, conversions and labels, so a diagram shared without its blocks still renders.
 `GraphCompiler.compile` does the same resolution itself, so compiles need nothing extra.
 
+**Wire probes cross two webviews.** The probe cards draw in the diagram editor, but the
+simulator that records them is the Pedal Simulator webview, so
+[ProbeHub](src/blockDiagram/ProbeHub.ts) relays between them: the editor posts `setProbes`
+(the probed `{blockId, portId}`s) → `PedalSimulatorView` plays a probed build from
+`BlockDiagramDocumentManager.compileWithProbes` (simulator-only, never cached, never
+programmed) → the simulator webview forwards every recorded batch (`ProbeRecorder.subscribe`)
+→ the hub routes it to the editor of **the document the simulator is playing**, whose local
+`ProbeRecorder.ingest`s it. Probe keys are only unique within one diagram, so routing is by
+URI, and a batch whose keys don't match the playing program (in flight across a switch) is
+dropped. When the simulator plays something else, the editor gets `probeConfig` with no keys
+and the cards say "Not in the running program".
+
 ## Webviews are React — the #1 failure mode
 
 Both the block-diagram editor and the pedal simulator are React (+ react-konva) webviews. If

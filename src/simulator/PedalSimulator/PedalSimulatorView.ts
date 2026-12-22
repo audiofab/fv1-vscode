@@ -17,6 +17,7 @@ import { BankSlotFileSystem, BANK_SLOT_SCHEME, sourceText } from './BankSlotFile
 import { TemplateRepository, TemplateFetchError, type LibraryBank } from '../../services/TemplateRepository.js';
 import { derivePotAssignments, blockRegistry, resolveEmbeddedBlocks, embedCustomBlocks } from '@audiofab-io/fv1-core/blockDiagram';
 import type { BlockDiagramDocumentManager } from '../../blockDiagram/BlockDiagramDocumentManager.js';
+import type { ProbeHub, ProbeDataMessage } from '../../blockDiagram/ProbeHub.js';
 
 /**
  * Webview-view host for the pedal-shaped real-time simulator.
@@ -76,6 +77,8 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
 
     /** Pending recompile timer for .spn doc-change debouncing. */
     private docChangeTimer: NodeJS.Timeout | undefined;
+    /** The last probed build did not fit, so the real program plays (logged once per change). */
+    private probesPaused = false;
 
     /** Pedal-writing state — flips during requestProgramBank /
      *  requestProgramSlot so the webview can show a busy spinner on the
@@ -104,6 +107,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         private readonly programmerService: import('../../services/ProgrammerService.js').ProgrammerService,
         private readonly intelHexService: import('../../services/IntelHexService.js').IntelHexService,
         private readonly outputService: import('../../services/OutputService.js').OutputService,
+        private readonly probeHub: ProbeHub,
     ) {
         this.clipDir = path.join(context.extensionPath, 'dist', 'simulator', 'wav');
 
@@ -164,6 +168,11 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
                 void this.sendProgramUpdate();
                 // Re-wiring a POT changes its label, so refresh the graphic too.
                 void this.sendBankState();
+            }),
+            // Probes added or removed in the playing diagram: play a build that records them.
+            probeHub.onTargetsChange(uri => {
+                if (this.trackedUri?.toString() !== uri.toString()) return;
+                void this.sendProgramUpdate();
             }),
         );
     }
@@ -270,6 +279,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
     private async handleMessage(msg: WebviewMessage): Promise<void> {
         switch (msg.type) {
             case 'ready':                 await this.sendInit(); return;
+            case 'probeData':             this.probeHub.publishData(msg); return;
             case 'requestClip':           await this.sendClipBytes(msg.id); return;
             case 'requestLoadBank':       await this.loadBankFromDialog(); return;
             case 'requestLibraryBank':    await this.openLibraryBank(); return;
@@ -1416,6 +1426,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         if (!this.view) return;
         const clips = await this.getClipList();
         const program = await this.compileTrackedDocument();
+        this.probeHub.setPlaying(this.trackedUri, program?.probes?.map(p => p.key) ?? []);
         this.view.webview.postMessage({
             type: 'init',
             clips,
@@ -1504,6 +1515,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
     private async sendProgramUpdate(): Promise<void> {
         if (!this.view) return;
         const program = await this.compileTrackedDocument();
+        this.probeHub.setPlaying(this.trackedUri, program?.probes?.map(p => p.key) ?? []);
         this.view.webview.postMessage({ type: 'programUpdate', program });
     }
 
@@ -1608,11 +1620,29 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
 
     private async compileDiagram(uri: vscode.Uri, label: string): Promise<ProgramPayload> {
         const document = await vscode.workspace.openTextDocument(uri);
-        const result = this.blockDiagramDocMgr.getCompilationResult(document);
+        let result = this.blockDiagramDocMgr.getCompilationResult(document);
 
         if (!result.success || !result.assembly) {
             const msg = (result.errors ?? ['unknown graph compile error']).join('\n');
             return { label, error: msg };
+        }
+
+        // Wire probes open in this diagram's editor: play a simulator build
+        // that keeps their registers. If that build does not fit, play the
+        // real program and leave the probes idle.
+        let probes: ProgramPayload['probes'];
+        const targets = this.probeHub.getTargets(uri);
+        if (targets.length) {
+            const probed = this.blockDiagramDocMgr.compileWithProbes(document, targets);
+            const paused = !probed.success || !probed.assembly;
+            if (!paused) {
+                result = probed;
+                probes = (probed.probes ?? []).map(p => ({ key: `${p.blockId}:${p.portId}`, register: p.register }));
+            }
+            if (paused !== this.probesPaused) {
+                this.probesPaused = paused;
+                if (paused) this.outputService.log('[WARN] Wire probes paused: keeping the probed signals needs more instructions or registers than this program has left.');
+            }
         }
 
         const config = vscode.workspace.getConfiguration('fv1');
@@ -1631,6 +1661,7 @@ export class PedalSimulatorView implements vscode.WebviewViewProvider {
         return {
             label,
             binaryBase64: Buffer.from(binary).toString('base64'),
+            ...(probes ? { probes } : {}),
         };
     }
 
@@ -1782,6 +1813,8 @@ interface ProgramPayload {
     binaryBase64?: string
     label: string
     error?: string
+    /** Probed outputs this (simulator-only) build records: probeOutputKey and register. */
+    probes?: Array<{ key: string; register: number }>
 }
 
 interface WebviewBankState {
@@ -1826,6 +1859,7 @@ interface WebviewPotEditState {
 
 type WebviewMessage =
     | { type: 'ready' }
+    | ({ type: 'probeData' } & ProbeDataMessage)
     | { type: 'requestClip'; id: string }
     | { type: 'requestLoadBank' }
     | { type: 'requestLibraryBank' }

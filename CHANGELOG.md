@@ -1,5 +1,15 @@
 # Change Log
 
+## [Unreleased]
+
+- **Probe any signal in a block diagram.** Right-click a wire (**Probe this wire**) or an
+  output port (**Probe this output**, which also works on outputs with nothing connected)
+  and a live strip chart appears on the diagram while the Pedal Simulator plays it. Control
+  signals show their value, audio shows its peak level. Drag a card to move it, click its
+  time span to change it (0.5 to 5 s), and × to close it. Probing costs the pedal nothing:
+  only the simulator's copy of the program keeps the probed signals, and the resource
+  counts and the programmed pedal are unchanged.
+
 ## [1.9.1]
 
 - New **Opto Vibe** block (Effects → Modulation): a photocell phase-shift vibe. Four

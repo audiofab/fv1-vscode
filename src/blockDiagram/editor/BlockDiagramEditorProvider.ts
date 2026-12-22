@@ -15,6 +15,7 @@ import {
     embedCustomBlocks,
 } from '@audiofab-io/fv1-core/blockDiagram';
 import { BlockDiagramDocumentManager } from '../BlockDiagramDocumentManager.js';
+import type { ProbeHub } from '../ProbeHub.js';
 import { FV1_REG_COUNT, FV1_DELAY_SIZE } from '../../core/hardwareLimits.js';
 
 export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvider {
@@ -27,7 +28,8 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
 
     constructor(
         private readonly context: vscode.ExtensionContext,
-        private readonly documentManager: BlockDiagramDocumentManager
+        private readonly documentManager: BlockDiagramDocumentManager,
+        private readonly probeHub: ProbeHub,
     ) { }
 
     /**
@@ -35,9 +37,10 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
      */
     public static register(
         context: vscode.ExtensionContext,
-        documentManager: BlockDiagramDocumentManager
+        documentManager: BlockDiagramDocumentManager,
+        probeHub: ProbeHub,
     ): vscode.Disposable {
-        const provider = new BlockDiagramEditorProvider(context, documentManager);
+        const provider = new BlockDiagramEditorProvider(context, documentManager, probeHub);
         const providerRegistration = vscode.window.registerCustomEditorProvider(
             BlockDiagramEditorProvider.viewType,
             provider,
@@ -116,6 +119,24 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
             }
         });
 
+        // Wire probes. The Pedal Simulator records them; tell this editor which
+        // of its outputs the running program records (none unless the simulator
+        // is playing THIS document), and pass on the data for this document only.
+        const isThisDocument = (uri: string) => uri === document.uri.toString();
+        const postProbeConfig = () => {
+            const playing = this.probeHub.getPlaying();
+            webviewPanel.webview.postMessage({
+                type: 'probeConfig',
+                keys: playing && isThisDocument(playing.uri) ? playing.keys : [],
+            });
+        };
+        const probeSubscriptions = [
+            this.probeHub.onPlaying(() => postProbeConfig()),
+            this.probeHub.onData(({ uri, message }) => {
+                if (isThisDocument(uri)) webviewPanel.webview.postMessage({ type: 'probeData', ...message });
+            }),
+        ];
+
         const registrySubscription = blockRegistry.onDidChangeBlocks(() => {
             registryGeneration++;
             postMetadata();
@@ -144,6 +165,11 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
                     // onCompilationChange — without this the pills stay empty until
                     // the first edit. This also populates diagnostics.
                     this.documentManager.getCompilationResult(document);
+                    postProbeConfig();
+                    return;
+                case 'setProbes':
+                    // The outputs probed in this editor ({ blockId, portId }[]).
+                    this.probeHub.setTargets(document.uri, Array.isArray(e.probes) ? e.probes : []);
                     return;
 
                 case 'update':
@@ -308,6 +334,9 @@ export class BlockDiagramEditorProvider implements vscode.CustomTextEditorProvid
             }
             changeDocumentSubscription.dispose();
             registrySubscription.dispose();
+            probeSubscriptions.forEach(s => s.dispose());
+            // Probes belong to the editor: closing it stops recording them.
+            this.probeHub.setTargets(document.uri, []);
         });
     }
 

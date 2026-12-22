@@ -18,6 +18,8 @@ interface ProgramPayload {
     binaryBase64?: string
     label: string
     error?: string
+    /** Wire probes this (simulator-only) build records, from the diagram editor. */
+    probes?: Array<{ key: string; register: number }>
 }
 
 interface BankSlotState {
@@ -128,7 +130,7 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
             setProgram(p)
             if (p?.binaryBase64) {
                 const binary = base64ToUint8Array(p.binaryBase64)
-                simulatorRef.current.loadProgram(binary).catch(err => {
+                simulatorRef.current.loadProgram(binary, { probes: p.probes ?? [] }).catch(err => {
                     console.error('[PedalSimulator] loadProgram failed:', err)
                 })
             } else if (p?.error) {
@@ -188,6 +190,19 @@ export function SimulatorRoot({ workletUrl, pedalImageUrl }: SimulatorRootProps)
         return () => window.removeEventListener('message', handler)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
+
+    // Wire probes: the diagram editor that asked for them is another webview,
+    // so every recorded batch goes to the extension host, which routes it to
+    // the editor of the document playing here.
+    useEffect(() => simulator.probeFeed.subscribe((keys, batch) => {
+        vscodeApi.postMessage({
+            type: 'probeData',
+            keys: [...keys],
+            buckets: batch.buckets,
+            probes: batch.probes,
+            data: Array.from(batch.data),
+        })
+    }), [simulator.probeFeed])
 
     // Ctrl+wheel zoom — preventDefault so it doesn't bubble up to VS Code.
     useEffect(() => {
