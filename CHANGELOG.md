@@ -1,5 +1,17 @@
 # Change Log
 
+## [1.9.3]
+
+- New **Echoflanger Voice** block (Effects → Modulation): a swept analog-style delay after the
+  EHX Echoflanger, for flanging, chorus, slap-back or a hand-tuned comb filter
+- New building blocks: **Control Sum** adds two control signals, **Octave Curve** gives a knob
+  equal octaves per turn, and **Soft Limiter** rounds off peaks so a feedback loop can squeal
+  without clipping
+- **Servo Delay** can now reach 125 ms, chase its target faster (x64), and compensate for the
+  extra sample in an external feedback loop. Existing diagrams are unaffected
+- Block and parameter descriptions in the diagram editor are shown on one line, with a
+  **more** button for the rest
+
 ## [1.9.2]
 
 - **Probe any signal in a block diagram.** Right-click a wire (**Probe this wire**) or an
