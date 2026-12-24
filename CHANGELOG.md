@@ -1,9 +1,16 @@
 # Change Log
 
+## [1.9.4]
+
+- The swept delay voice block added in 1.9.3 is now called **Swept Echo Voice**. It sounds the
+  same, but a diagram saved with the 1.9.3 block needs the block replaced with the new one
+- Library effects are now named **Swept Echo**, **Twin Chorus** and **Triangle Chorus**. A bank that
+  refers to one of them by its earlier library name needs that slot assigned again
+
 ## [1.9.3]
 
-- New **Echoflanger Voice** block (Effects → Modulation): a swept analog-style delay after the
-  EHX Echoflanger, for flanging, chorus, slap-back or a hand-tuned comb filter
+- New swept delay voice block (Effects → Modulation): a swept analog-style delay for flanging,
+  chorus, slap-back or a hand-tuned comb filter
 - New building blocks: **Control Sum** adds two control signals, **Octave Curve** gives a knob
   equal octaves per turn, and **Soft Limiter** rounds off peaks so a feedback loop can squeal
   without clipping
